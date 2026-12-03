@@ -1,0 +1,207 @@
+import { describe, expect, it } from 'vitest';
+import { FEISHU_THEME, XMIND_CLASSIC_THEME } from '@mindmap/theme';
+import {
+  Camera,
+  LayoutEngine,
+  SpatialIndex,
+  TextMeasurer,
+  computeTaperedTrunkGeometry,
+  cubicBezierEaseOut,
+  type MindmapNodeData,
+  type MindmapTreeData,
+} from '../index';
+
+function buildSyntheticTree(count: number): MindmapTreeData {
+  const nodes: Record<string, MindmapNodeData> = {
+    root: { id: 'root', parentId: null, text: '压测根节点', children: [] },
+  };
+  const queue = ['root'];
+  let seq = 1;
+  while (seq < count && queue.length > 0) {
+    const pid = queue.shift()!;
+    const fanout = pid === 'root' ? 8 : 5;
+    for (let i = 0; i < fanout && seq < count; i++) {
+      const id = `n_${seq++}`;
+      nodes[id] = { id, parentId: pid, text: `节点主题内容 ${id}`, children: [] };
+      nodes[pid].children.push(id);
+      queue.push(id);
+    }
+  }
+  return { rootId: 'root', nodes };
+}
+
+describe('@mindmap/core', () => {
+  it('Camera preserves anchor point on zoomAt and clamps zoom to [0.1, 4.0]', () => {
+    const cam = new Camera(1200, 800, 2);
+    cam.setState({ x: 300, y: 200, zoom: 1 });
+    const anchorScreen = { x: 450, y: 310 };
+    const worldBefore = cam.screenToWorld(anchorScreen.x, anchorScreen.y);
+
+    cam.zoomAt(anchorScreen.x, anchorScreen.y, 1.8);
+    const worldAfter = cam.screenToWorld(anchorScreen.x, anchorScreen.y);
+
+    expect(worldAfter.x).toBeCloseTo(worldBefore.x, 4);
+    expect(worldAfter.y).toBeCloseTo(worldBefore.y, 4);
+
+    cam.setZoomAt(0, 0, 99);
+    expect(cam.zoom).toBe(4.0);
+    cam.setZoomAt(0, 0, 0.001);
+    expect(cam.zoom).toBe(0.1);
+  });
+
+  it('TextMeasurer wraps long CJK/English text cleanly and caches results', () => {
+    const measurer = new TextMeasurer();
+    const res1 = measurer.measureText('这是一段用于测试高性能无限画布思维导图自动换行的长文本内容 with English words', {
+      fontFamily: FEISHU_THEME.fontFamily,
+      fontSize: 14,
+      fontWeight: 400,
+      lineHeight: 21,
+      maxWidth: 160,
+    });
+    expect(res1.lines.length).toBeGreaterThan(2);
+    expect(res1.height).toBe(res1.lines.length * 21);
+
+    const res2 = measurer.measureText('这是一段用于测试高性能无限画布思维导图自动换行的长文本内容 with English words', {
+      fontFamily: FEISHU_THEME.fontFamily,
+      fontSize: 14,
+      fontWeight: 400,
+      lineHeight: 21,
+      maxWidth: 160,
+    });
+    expect(res2).toBe(res1);
+  });
+
+  it('LayoutEngine supports bidirectional & right modes and incremental local reflow', () => {
+    const measurer = new TextMeasurer();
+    const layoutEngine = new LayoutEngine(FEISHU_THEME, measurer, 'mindmap');
+    const tree = buildSyntheticTree(25);
+
+    const full = layoutEngine.computeFullLayout(tree);
+    expect(full.nodes.size).toBe(25);
+
+    const root = full.nodes.get('root')!;
+    const sides = new Set(root.visibleChildren.map((cid) => full.nodes.get(cid)!.side));
+    expect(sides.has('right')).toBe(true);
+    expect(sides.has('left')).toBe(true);
+
+    // Mutate one node to be multi-line and verify incremental reflow updates without full recompute
+    const targetId = root.visibleChildren[0];
+    const beforeH = full.nodes.get(targetId)!.height;
+    tree.nodes[targetId].text = '第一行内容\n第二行内容\n第三行内容\n第四行内容';
+
+    const inc = layoutEngine.incrementalReflow(tree, targetId);
+    expect(inc.fullRecomputed).toBe(false);
+    expect(inc.changedNodes.length).toBeGreaterThan(0);
+    expect(inc.result.nodes.get(targetId)!.height).toBeGreaterThan(beforeH);
+
+    // Switch to right logic mode
+    layoutEngine.setMode('right');
+    const rightLayout = layoutEngine.computeFullLayout(tree);
+    for (const cid of rightLayout.nodes.get('root')!.visibleChildren) {
+      expect(rightLayout.nodes.get(cid)!.side).toBe('right');
+    }
+  });
+
+  it('Handles 10,000-node layout & R-Tree viewport culling efficiently', () => {
+    const measurer = new TextMeasurer();
+    const layoutEngine = new LayoutEngine(FEISHU_THEME, measurer, 'mindmap');
+    const spatial = new SpatialIndex();
+    const tree = buildSyntheticTree(10_000);
+
+    const result = layoutEngine.computeFullLayout(tree);
+    expect(result.nodes.size).toBe(10_000);
+
+    spatial.rebuild(result.nodes.values());
+
+    // Query a typical 1280x800 viewport around root
+    const t0 = performance.now();
+    const visible = spatial.queryViewport({ minX: -640, minY: -400, maxX: 640, maxY: 400 });
+    const queryMs = performance.now() - t0;
+
+    expect(visible.length).toBeGreaterThan(0);
+    expect(visible.length).toBeLessThan(500); // Massive viewport culling!
+    expect(queryMs).toBeLessThan(20);
+
+    // Hit-test root at (0, 0)
+    const rootHit = spatial.hitTestNode(0, 0);
+    expect(rootHit?.id).toBe('root');
+  });
+
+  it('cubicBezierEaseOut satisfies boundary & monotonicity conditions', () => {
+    expect(cubicBezierEaseOut(0)).toBe(0);
+    expect(cubicBezierEaseOut(1)).toBe(1);
+    const mid = cubicBezierEaseOut(0.5);
+    expect(mid).toBeGreaterThan(0.5);
+    expect(mid).toBeLessThan(1);
+  });
+
+  it('computeTaperedTrunkGeometry preserves smooth non-pinched mid-curve thickness on steep branches', () => {
+    const samplePath = (start: { x: number; y: number }, segs: ReturnType<typeof computeTaperedTrunkGeometry>['forwardSegments']) => {
+      const pts = [start];
+      let x0 = start.x;
+      let y0 = start.y;
+      for (const s of segs) {
+        for (let i = 1; i <= 8; i++) {
+          const t = i / 8;
+          const u = 1 - t;
+          pts.push({
+            x: u ** 3 * x0 + 3 * u ** 2 * t * s.cp1X + 3 * u * t ** 2 * s.cp2X + t ** 3 * s.x,
+            y: u ** 3 * y0 + 3 * u ** 2 * t * s.cp1Y + 3 * u * t ** 2 * s.cp2Y + t ** 3 * s.y,
+          });
+        }
+        x0 = s.x;
+        y0 = s.y;
+      }
+      return pts;
+    };
+
+    const dx = XMIND_CLASSIC_THEME.layout.levelGapRoot;
+    const ctrl = dx * XMIND_CLASSIC_THEME.edge.controlRatio;
+
+    for (const [dir, dy] of [
+      [1, 0],
+      [1, 240],
+      [1, -240],
+      [-1, 240],
+      [-1, -240],
+    ] as const) {
+      const geom = computeTaperedTrunkGeometry(
+        {
+          startX: 0,
+          startY: 0,
+          cp1X: dir * ctrl,
+          cp1Y: 0,
+          cp2X: dir * (dx - ctrl),
+          cp2Y: dy,
+          endX: dir * dx,
+          endY: dy,
+        },
+        XMIND_CLASSIC_THEME
+      );
+
+      const upper = samplePath(geom.start, geom.forwardSegments);
+      const lower = samplePath(geom.endCap, geom.backwardSegments);
+
+      let minThickness = Infinity;
+      for (const p of upper) {
+        let nearest = Infinity;
+        for (const q of lower) {
+          const d = Math.hypot(p.x - q.x, p.y - q.y);
+          if (d < nearest) nearest = d;
+        }
+        if (nearest < minThickness) minThickness = nearest;
+      }
+
+      const midUpper = upper[Math.floor(upper.length / 2)];
+      let midThickness = Infinity;
+      for (const q of lower) {
+        const d = Math.hypot(midUpper.x - q.x, midUpper.y - q.y);
+        if (d < midThickness) midThickness = d;
+      }
+
+      // True normal offset prevents cos(theta) pinching: mid-curve stays ~4.5px, never collapsing below end width (~2.6px)
+      expect(midThickness).toBeGreaterThan(4.0);
+      expect(minThickness).toBeGreaterThan(2.4);
+    }
+  });
+});

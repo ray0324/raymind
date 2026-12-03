@@ -1,0 +1,22 @@
+{
+  "name": "mindmap-studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "pnpm --filter @mindmap/demo dev",
+    "build": "pnpm -r build",
+    "typecheck": "tsc -b packages/theme packages/core packages/store apps/demo",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/rbush": "^4.0.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.2.0",
+    "vitest": "^3.1.1"
+  }
+}

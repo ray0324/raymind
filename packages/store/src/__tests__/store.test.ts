@@ -1,0 +1,210 @@
+import { describe, expect, it } from 'vitest';
+import { strToU8, zipSync } from 'fflate';
+import { LayoutEngine, TextMeasurer } from '@mindmap/core';
+import {
+  FEISHU_THEME,
+  MINIMAL_ELEGANT_THEME,
+  XMIND_CLASSIC_THEME,
+  XMIND_DARK_THEME,
+  getThemeByName,
+} from '@mindmap/theme';
+import {
+  MindmapDocument,
+  exportToMarkdown,
+  exportToSvg,
+  importFromMarkdown,
+  importFromXmind,
+} from '../index';
+
+describe('@mindmap/store', () => {
+  it('MindmapDocument supports CRUD, cycle-safe reparenting, indent/outdent, and Undo/Redo', () => {
+    const doc = new MindmapDocument();
+    const rootId = doc.getTree().rootId;
+
+    const a = doc.addChild(rootId, '分支 A');
+    const b = doc.addChild(rootId, '分支 B');
+    const a1 = doc.addChild(a, '子项 A1');
+
+    // Prevent cycle: cannot move parent `a` under its own child `a1`
+    expect(doc.moveNode(a, a1)).toBe(false);
+
+    // Indent `b` under previous sibling `a`
+    expect(doc.indentNode(b)).toBe(true);
+    expect(doc.getNode(b)?.parentId).toBe(a);
+
+    // Outdent `b` back to root
+    expect(doc.outdentNode(b)).toBe(true);
+    expect(doc.getNode(b)?.parentId).toBe(rootId);
+
+    // Undo restores `b` under `a`
+    expect(doc.undo()).toBe(true);
+    expect(doc.getNode(b)?.parentId).toBe(a);
+
+    // Redo restores `b` under `root`
+    expect(doc.redo()).toBe(true);
+    expect(doc.getNode(b)?.parentId).toBe(rootId);
+  });
+
+  it('Markdown round-trip preserves hierarchy, priority, progress, and tags', () => {
+    const md = [
+      '# 产品规划',
+      '- 渲染内核 [P0] (80%) #核心',
+      '  - 三层画布',
+      '  - 视口剔除',
+      '- 协同存储 [P1]',
+    ].join('\n');
+
+    const tree = importFromMarkdown(md);
+    const root = tree.nodes[tree.rootId];
+    expect(root.text).toBe('产品规划');
+    expect(root.children.length).toBe(2);
+
+    const first = tree.nodes[root.children[0]];
+    expect(first.text).toBe('渲染内核');
+    expect(first.priority).toBe('P0');
+    expect(first.progress).toBe(80);
+    expect(first.tags).toEqual(['核心']);
+    expect(first.children.length).toBe(2);
+
+    const exported = exportToMarkdown(tree);
+    expect(exported).toContain('# 产品规划');
+    expect(exported).toContain('- 渲染内核 [P0] (80%) #核心');
+    expect(exported).toContain('  - 三层画布');
+  });
+
+  it('Exports valid lossless vector SVG directly from LayoutResult across themes', () => {
+    const tree = importFromMarkdown('# 根节点\n- 分支1\n  - 叶子节点\n- 分支2');
+    const feishuLayout = new LayoutEngine(FEISHU_THEME, new TextMeasurer()).computeFullLayout(tree);
+    const feishuSvg = exportToSvg(feishuLayout, FEISHU_THEME);
+
+    expect(feishuSvg).toContain('<svg ');
+    expect(feishuSvg).toContain('根节点');
+    expect(feishuSvg).toContain('叶子节点');
+    expect(feishuSvg).toContain('<path d="M ');
+    expect(feishuSvg).toContain('</svg>');
+
+    // XMind Classic theme (tapered trunk + solid branch fill) & Dark theme
+    const xmindLayout = new LayoutEngine(XMIND_CLASSIC_THEME, new TextMeasurer()).computeFullLayout(tree);
+    const xmindSvg = exportToSvg(xmindLayout, XMIND_CLASSIC_THEME);
+    expect(xmindSvg).toContain(XMIND_CLASSIC_THEME.branchPalette[0].main);
+    expect(xmindSvg).toContain(' Z" fill=');
+
+    // Minimal Elegant theme (tapered trunk + Feishu underline leaves)
+    const minimalLayout = new LayoutEngine(MINIMAL_ELEGANT_THEME, new TextMeasurer()).computeFullLayout(tree);
+    const minimalSvg = exportToSvg(minimalLayout, MINIMAL_ELEGANT_THEME);
+    expect(minimalSvg).toContain(' Z" fill=');
+    expect(minimalSvg).toContain('<line ');
+    expect(getThemeByName('minimal-elegant').name).toBe(MINIMAL_ELEGANT_THEME.name);
+
+    expect(getThemeByName('xmind-dark').name).toBe(XMIND_DARK_THEME.name);
+  });
+
+  it('Clamps SVG pill tag corner radii and measures tag widths accurately across themes', () => {
+    const tree = importFromMarkdown('# 根节点 #v1.0 #60fps\n- 分支1 #DesignToken #核心优化');
+    for (const theme of [XMIND_CLASSIC_THEME, MINIMAL_ELEGANT_THEME]) {
+      const layout = new LayoutEngine(theme, new TextMeasurer()).computeFullLayout(tree);
+      const svg = exportToSvg(layout, theme);
+
+      // Must not emit unclamped rx="99" which stretches SVG <rect> into a wide ellipse
+      expect(svg).not.toContain('rx="99"');
+
+      // Every tag rect (height === theme.layout.tagHeight) must have uniform clamped rx === ry <= height / 2
+      const tagRects = [...svg.matchAll(/<rect x="[^"]+" y="[^"]+" width="(\d+)" height="(\d+)" rx="([^"]+)" ry="([^"]+)"/g)]
+        .filter((m) => Number(m[2]) === theme.layout.tagHeight);
+      expect(tagRects.length).toBeGreaterThanOrEqual(4);
+      for (const m of tagRects) {
+        const width = Number(m[1]);
+        const height = Number(m[2]);
+        const rx = Number(m[3]);
+        const ry = Number(m[4]);
+        expect(rx).toBe(ry);
+        expect(rx).toBeLessThanOrEqual(Math.min(width, height) * 0.5);
+        expect(rx).toBe(Math.min(theme.tag.radius, width * 0.5, height * 0.5));
+      }
+    }
+  });
+
+  it('Imports .xmind ZIP archives preserving hierarchy, folded state, markers, and labels', () => {
+    const xmindContent = JSON.stringify([
+      {
+        id: 'sheet1',
+        rootTopic: {
+          id: 'r',
+          title: 'XMind 项目计划',
+          children: {
+            attached: [
+              {
+                id: 't1',
+                title: '架构设计',
+                branch: 'folded',
+                labels: ['前端', 'Canvas'],
+                markers: [{ markerId: 'priority-1' }, { markerId: 'task-half' }],
+                children: {
+                  attached: [{ id: 't1_1', title: '三层画布' }],
+                },
+              },
+            ],
+          },
+        },
+      },
+    ]);
+
+    const zipped = zipSync({ 'content.json': strToU8(xmindContent) });
+    const tree = importFromXmind(zipped.buffer.slice(zipped.byteOffset, zipped.byteOffset + zipped.byteLength));
+    const root = tree.nodes[tree.rootId];
+    expect(root.text).toBe('XMind 项目计划');
+    expect(root.children.length).toBe(1);
+
+    const child = tree.nodes[root.children[0]];
+    expect(child.text).toBe('架构设计');
+    expect(child.collapsed).toBe(true);
+    expect(child.priority).toBe('P0');
+    expect(child.progress).toBe(50);
+    expect(child.tags).toEqual(['前端', 'Canvas']);
+    expect(child.children.length).toBe(1);
+  });
+
+  it('Supports insertParent, deleteNodePromoteChildren, subtree collapse, and batch attribute updates', () => {
+    const doc = new MindmapDocument();
+    const rootId = doc.getTree().rootId;
+
+    const a = doc.addChild(rootId, '节点 A', { side: 'right' });
+    const a1 = doc.addChild(a, '子项 A1');
+    const a2 = doc.addChild(a, '子项 A2');
+
+    // Insert parent wrapping `a`
+    const wrapper = doc.insertParent(a, '新父级');
+    expect(wrapper).toBeTruthy();
+    expect(doc.getNode(wrapper!)?.parentId).toBe(rootId);
+    expect(doc.getNode(wrapper!)?.side).toBe('right');
+    expect(doc.getNode(a)?.parentId).toBe(wrapper);
+
+    // Collapse & expand subtree
+    doc.setSubtreeCollapsed(rootId, true);
+    expect(doc.getNode(wrapper!)?.collapsed).toBe(true);
+    expect(doc.getNode(a)?.collapsed).toBe(true);
+    doc.setSubtreeCollapsed(rootId, false);
+    expect(doc.getNode(wrapper!)?.collapsed).toBeFalsy();
+    expect(doc.getNode(a)?.collapsed).toBeFalsy();
+
+    // Batch update priority & tags in single undoable steps
+    doc.updateNodes([a1, a2], { priority: 'P1', progress: 50 });
+    expect(doc.getNode(a1)?.priority).toBe('P1');
+    expect(doc.getNode(a2)?.progress).toBe(50);
+
+    doc.toggleTagOnNodes([a1, a2], '核心', true);
+    expect(doc.getNode(a1)?.tags).toEqual(['核心']);
+    expect(doc.getNode(a2)?.tags).toEqual(['核心']);
+    doc.undo();
+    expect(doc.getNode(a1)?.tags).toBeUndefined();
+    expect(doc.getNode(a2)?.tags).toBeUndefined();
+
+    // Delete `a` while promoting `a1` and `a2` to `wrapper`
+    const fallback = doc.deleteNodePromoteChildren(a);
+    expect(fallback).toBe(a1);
+    expect(doc.getNode(a)).toBeUndefined();
+    expect(doc.getNode(a1)?.parentId).toBe(wrapper);
+    expect(doc.getNode(a2)?.parentId).toBe(wrapper);
+    expect(doc.getNode(wrapper!)?.children).toEqual([a1, a2]);
+  });
+});
