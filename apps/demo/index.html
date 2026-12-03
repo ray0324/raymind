@@ -120,6 +120,15 @@
           <canvas id="minimap-canvas" width="204" height="128"></canvas>
         </div>
         <div class="zoom-bar">
+          <div class="mode-switch" role="group" aria-label="画布交互模式">
+            <button class="zoom-btn mode-btn active" id="btn-mode-pan" title="平移画布模式 (H) · 空白处左键拖拽平移">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
+            </button>
+            <button class="zoom-btn mode-btn" id="btn-mode-select" title="框选多节点模式 (V) · 空白处左键框选">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/></svg>
+            </button>
+          </div>
+          <div class="zoom-sep"></div>
           <button class="zoom-btn" id="btn-zoom-out" title="缩小 (⌘-)">−</button>
           <span class="zoom-label" id="zoom-label">100%</span>
           <button class="zoom-btn" id="btn-zoom-in" title="放大 (⌘+)">+</button>
@@ -146,9 +155,10 @@
             <div><kbd>⌘Z</kbd> / <kbd>⌘⇧Z</kbd> 撤销 / 重做</div>
             <div><kbd>⌘0</kbd> 一键居中适应画布</div>
             <div><kbd>右键点击</kbd> 节点 / 画布快捷菜单</div>
-            <div><kbd>Space</kbd>+拖拽 / 右键拖拽 平移画布</div>
+            <div><kbd>空白处拖拽</kbd> 平移画布（默认） / <kbd>Space</kbd>+拖拽</div>
+            <div><kbd>⇧</kbd>/<kbd>⌘</kbd>+空白拖拽 临时框选多节点</div>
+            <div><kbd>H</kbd> / <kbd>V</kbd> 切换平移 / 框选模式</div>
             <div><kbd>⌘</kbd>+滚轮 / 双指捏合 缩放 (10%～400%)</div>
-            <div><kbd>空白处拖拽</kbd> 框选多节点批量编辑</div>
             <div><kbd>拖拽节点</kbd> 磁吸换父级 / 排序</div>
             <div><kbd>⌘X</kbd> / <kbd>⌘C</kbd> / <kbd>⌘V</kbd> 剪切 / 复制 / 粘贴拆树</div>
           </div>

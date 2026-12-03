@@ -1,4 +1,4 @@
-import { MindmapEngine, type LayoutMode } from '@mindmap/core';
+import { MindmapEngine, type CanvasDragMode, type LayoutMode } from '@mindmap/core';
 import {
   MindmapDocument,
   MindmapStorage,
@@ -19,6 +19,7 @@ import { showToast } from './toast';
 
 const DOC_STORAGE_KEY = 'default-feishu-mindmap';
 const THEME_STORAGE_KEY = 'mindmap-studio-theme';
+const DRAG_MODE_STORAGE_KEY = 'mindmap-studio-drag-mode';
 
 function applyUiThemeMode(theme: MindmapTheme): void {
   document.documentElement.dataset.theme = theme.isDark ? 'dark' : 'light';
@@ -60,12 +61,16 @@ async function bootstrap(): Promise<void> {
   const saved = await storage.load(DOC_STORAGE_KEY);
   const initialTree = saved?.tree ?? createFeishuArchitectureSample();
 
+  const savedDragMode: CanvasDragMode =
+    localStorage.getItem(DRAG_MODE_STORAGE_KEY) === 'select' ? 'select' : 'pan';
+
   const doc = new MindmapDocument(initialTree);
   const engine = new MindmapEngine({
     container: canvasContainer,
     document: doc,
     theme: initialTheme,
     layoutMode: 'mindmap',
+    dragMode: savedDragMode,
   });
 
   new MinimapController(minimapCanvas, engine);
@@ -80,6 +85,8 @@ async function bootstrap(): Promise<void> {
   const selectPreset = document.getElementById('select-preset') as HTMLSelectElement;
   const btnToggleOutline = document.getElementById('btn-toggle-outline')!;
   const btnCloseOutline = document.getElementById('btn-close-outline')!;
+  const btnModePan = document.getElementById('btn-mode-pan')!;
+  const btnModeSelect = document.getElementById('btn-mode-select')!;
   const btnZoomIn = document.getElementById('btn-zoom-in')!;
   const btnZoomOut = document.getElementById('btn-zoom-out')!;
   const btnFitView = document.getElementById('btn-fit-view')!;
@@ -172,6 +179,17 @@ async function bootstrap(): Promise<void> {
     onOpenPopoverPanel: (panel) => nodePopover.openSubPanel(panel),
     onVisibilityChange: (open) => nodePopover.setSuppressed(open),
   });
+
+  // Drag mode toggle (Pan vs Marquee Select)
+  const syncDragModeButtons = (mode: CanvasDragMode) => {
+    btnModePan.classList.toggle('active', mode === 'pan');
+    btnModeSelect.classList.toggle('active', mode === 'select');
+    localStorage.setItem(DRAG_MODE_STORAGE_KEY, mode);
+  };
+  syncDragModeButtons(engine.getDragMode());
+  btnModePan.addEventListener('click', () => engine.setDragMode('pan'));
+  btnModeSelect.addEventListener('click', () => engine.setDragMode('select'));
+  engine.on('dragModeChange', ({ mode }) => syncDragModeButtons(mode));
 
   // Zoom controls
   btnZoomIn.addEventListener('click', () => engine.setZoom(engine.camera.zoom * 1.2, true));
