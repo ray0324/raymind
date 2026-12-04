@@ -29,3 +29,8 @@ vite.config.ts.timestamp-*
 __MACOSX/
 .AppleDouble
 .LSOverride
+
+# Tauri / Rust build artifacts
+target/
+apps/desktop/src-tauri/gen/
+*.tsbuildinfo

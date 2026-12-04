@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "references": [
+    { "path": "../../packages/platform" },
+    { "path": "../../packages/workbench" }
+  ],
+  "include": ["src"]
+}

@@ -41,6 +41,12 @@ export interface WorkbenchHandle {
   setLayoutMode(mode: LayoutMode): void;
   setEdgeStyle(style: EdgeStyle): void;
   toggleOutline(force?: boolean): void;
+  newDocument(): void;
+  openAnyDocument(): Promise<void>;
+  openFilePath(path: string): Promise<void>;
+  saveCurrentFile(): Promise<boolean>;
+  saveAsFile(): Promise<boolean>;
+  isDirty(): boolean;
   openImport(format: ImportFormat): Promise<void>;
   importOpenedFile(file: OpenedFileResult, format?: ImportFormat): Promise<void>;
   exportFile(format: ExportFormat): Promise<void>;
@@ -167,9 +173,21 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const outline = new OutlineViewController(outlinePanel, outlineBody, doc, engine);
   const nodePopover = new NodePopoverController(engine, doc);
 
-  const syncWindowTitle = (dirty = false) => {
-    const rootText = doc.getNode(doc.getTree().rootId)?.text?.trim() || '未命名导图';
-    host.setWindowTitle(rootText, dirty);
+  let currentFilePath: string | null = null;
+  let dirty = false;
+
+  const getDisplayTitle = (): string => {
+    if (currentFilePath) {
+      const segs = currentFilePath.split(/[\\/]/);
+      const base = segs[segs.length - 1];
+      if (base) return base;
+    }
+    return doc.getNode(doc.getTree().rootId)?.text?.trim() || '未命名导图';
+  };
+
+  const syncWindowTitle = (isDirtyFlag = dirty) => {
+    dirty = isDirtyFlag;
+    host.setWindowTitle(getDisplayTitle(), dirty);
   };
   syncWindowTitle(false);
 
@@ -184,12 +202,16 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     syncHistoryButtons();
     const count = Object.keys(doc.getTree().nodes).length;
     if (count <= 2000) {
-      saveStatusEl.textContent = '保存中...';
+      saveStatusEl.textContent = currentFilePath ? '未保存' : '保存中...';
       syncWindowTitle(true);
       const rootText = doc.getNode(doc.getTree().rootId)?.text?.trim() || 'Mindmap Studio';
       host.scheduleAutoSave(docStorageKey, rootText, () => doc.getTree(), 450, () => {
-        saveStatusEl.textContent = '已自动保存';
-        syncWindowTitle(false);
+        if (!currentFilePath) {
+          saveStatusEl.textContent = '已自动保存';
+          syncWindowTitle(false);
+        } else {
+          saveStatusEl.textContent = '草稿已缓存 (⌘S 保存文件)';
+        }
       });
     } else {
       saveStatusEl.textContent = '压测模式（不覆盖本地存档）';
@@ -267,12 +289,105 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
         if (meta?.theme) setTheme(meta.theme);
         if (meta?.layoutMode) setLayoutMode(meta.layoutMode);
         if (meta?.edgeStyle) setEdgeStyle(meta.edgeStyle);
+        if (file.path && host.capabilities.supportsNativeFileSave) {
+          currentFilePath = file.path;
+          saveStatusEl.textContent = '已打开本地文件';
+          syncWindowTitle(false);
+        }
+      }
+      if (format !== 'json') {
+        currentFilePath = null;
+        syncWindowTitle(false);
       }
       showToast(`已导入 ${file.name}`);
     } catch (err) {
       showToast(`导入失败：${err instanceof Error ? err.message : String(err)}`, 'error', 3200);
     }
   };
+
+  const newDocument = () => {
+    currentFilePath = null;
+    doc.replaceTree(
+      {
+        rootId: 'root',
+        nodes: {
+          root: {
+            id: 'root',
+            parentId: null,
+            text: '中心主题',
+            children: [],
+          },
+        },
+      },
+      true
+    );
+    syncHistoryButtons();
+    saveStatusEl.textContent = '新建导图';
+    syncWindowTitle(false);
+    showToast('已新建空白思维导图');
+  };
+
+  const openAnyDocument = async (): Promise<void> => {
+    const opened = await host.openFile({
+      accept: '.mindmap,.json,.xmind,.mm,.xml,.md,.markdown,.txt',
+      filters: [
+        {
+          name: '思维导图文件',
+          extensions: ['mindmap', 'json', 'xmind', 'mm', 'md', 'markdown'],
+        },
+      ],
+    });
+    if (!opened) return;
+    await importOpenedFile(opened);
+  };
+
+  const openFilePath = async (path: string): Promise<void> => {
+    if (!host.readFileAtPath) return;
+    const opened = await host.readFileAtPath(path);
+    if (!opened) return;
+    await importOpenedFile(opened);
+  };
+
+  const saveDocumentWithPath = async (forceSaveAs: boolean): Promise<boolean> => {
+    const rootTitle = (doc.getNode(doc.getTree().rootId)?.text?.trim() || 'mindmap')
+      .replace(/[\\/:*?"<>|\n]/g, '_')
+      .slice(0, 48);
+    const json = exportDocumentEnvelope(doc.getTree(), {
+      title: rootTitle,
+      theme: engine.getTheme().name,
+      layoutMode: engine.getLayoutMode(),
+      edgeStyle: engine.getEdgeStyle(),
+    });
+
+    if (host.saveTextAtPath) {
+      const savedPath = await host.saveTextAtPath(
+        `${rootTitle}.mindmap.json`,
+        json,
+        forceSaveAs ? null : currentFilePath,
+        [{ name: 'Mindmap Studio 文件', extensions: ['mindmap', 'json'] }]
+      );
+      if (!savedPath) return false;
+      currentFilePath = savedPath;
+      saveStatusEl.textContent = '已保存';
+      syncWindowTitle(false);
+      showToast('已保存到本地文件');
+      return true;
+    }
+
+    const ok = await host.saveTextFile(
+      `${rootTitle}.mindmap.json`,
+      json,
+      'application/json;charset=utf-8'
+    );
+    if (ok) {
+      syncWindowTitle(false);
+      showToast('已下载 Mindmap JSON');
+    }
+    return ok;
+  };
+
+  const saveCurrentFile = () => saveDocumentWithPath(false);
+  const saveAsFile = () => saveDocumentWithPath(true);
 
   const openImport = async (format: ImportFormat): Promise<void> => {
     const cfg = IMPORT_CONFIG[format];
@@ -444,6 +559,12 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     setLayoutMode,
     setEdgeStyle,
     toggleOutline,
+    newDocument,
+    openAnyDocument,
+    openFilePath,
+    saveCurrentFile,
+    saveAsFile,
+    isDirty: () => dirty,
     openImport,
     importOpenedFile,
     exportFile,

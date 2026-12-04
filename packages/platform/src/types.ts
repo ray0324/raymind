@@ -1,6 +1,8 @@
 import type { ClipboardAdapter, MindmapTreeData } from '@mindmap/core';
 import type { MindmapFileMeta } from '@mindmap/store';
 
+export type { ClipboardAdapter, MindmapTreeData };
+
 export interface PlatformCapabilities {
   readonly kind: 'web' | 'desktop';
   /** Whether Ctrl/Cmd+S can overwrite a real file path on disk */
@@ -70,6 +72,18 @@ export interface PlatformHost {
     mime: string,
     filters?: readonly FileFilter[]
   ): Promise<boolean>;
+  /**
+   * Optional desktop-native direct save returning the chosen filesystem path
+   * (or overwriting `existingPath` when supplied).
+   */
+  saveTextAtPath?(
+    defaultFilename: string,
+    content: string,
+    existingPath?: string | null,
+    filters?: readonly FileFilter[]
+  ): Promise<string | null>;
+  /** Optional desktop-native reader for OS drag-drop / file-association paths */
+  readFileAtPath?(path: string): Promise<OpenedFileResult | null>;
   saveBinaryFile(
     filename: string,
     bytes: Uint8Array,

@@ -17,14 +17,17 @@
 - `packages/store` (`@mindmap/store`)：纯 TS 文档树模型（解耦 `MindmapDocumentAdapter`，预留 Loro CRDT 接入）、Undo/Redo 历史栈、IndexedDB 自动保存、版本化 `.mindmap.json` 信封格式及 Markdown / `.xmind` / FreeMind `.mm` / 无损矢量 SVG 转换器。
 - `packages/platform` (`@mindmap/platform`)：跨端宿主桥接抽象层（`PlatformHost`、`PlatformCapabilities`）及浏览器默认实现 `createWebPlatformHost()`，零 Tauri 依赖。
 - `packages/workbench` (`@mindmap/workbench`)：Web 与未来 Tauri 客户端共享的完整工作台 UI（悬浮工具栏、右键上下文菜单、节点悬浮气泡、双向大纲、小地图、拖拽文件导入），全部宿主能力均通过 `PlatformHost` 注入。
-- `apps/web` (`@mindmap/web`)：纯 Web 独立应用入口（仅依赖 `@mindmap/platform` + `@mindmap/workbench`）。
+- `apps/web` (`@mindmap/web`)：纯 Web 独立应用入口（仅依赖 `@mindmap/platform` + `@mindmap/workbench`，零 Tauri 依赖）。
+- `apps/desktop` (`@mindmap/desktop`)：Tauri v2 桌面客户端壳层（共享 `@mindmap/workbench`，接入原生文件读写对话框、AppData 自动草稿、系统剪贴板、macOS 沉浸式标题栏、原生菜单栏、文件拖入打开、`.mindmap`/`.xmind` 文件关联与未保存关闭拦截）。
 
 ## 快速开始
 
 ```bash
 pnpm install
-pnpm dev:web     # 启动 Web 端开发服务 (http://127.0.0.1:5173)
-pnpm test        # 运行单元测试与万级节点性能压测
-pnpm typecheck   # 全量 TypeScript 项目引用检查
-pnpm build:web   # 构建共享核心包与 Web 生产包
+pnpm dev:web       # 启动 Web 端开发服务 (http://127.0.0.1:5173)
+pnpm dev:desktop   # 启动 Tauri v2 桌面端开发窗口 (Vite: 5174 + Rust 原生窗口)
+pnpm test          # 运行单元测试与万级节点性能压测
+pnpm typecheck     # 全量 TypeScript 项目引用检查（含 Web 与 Desktop）
+pnpm build:web     # 构建共享核心包与 Web 生产包
+pnpm build:desktop # 打包 Tauri v2 原生桌面安装包 (.dmg / .app / .msi)
 ```

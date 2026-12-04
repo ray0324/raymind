@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mindmap Studio</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <script>
+      (function () {
+        var t = localStorage.getItem('mindmap-studio-theme') || 'feishu-light';
+        var bg =
+          t === 'xmind-dark'
+            ? '#131722'
+            : t === 'xmind-classic'
+              ? '#FFFFFF'
+              : t === 'minimal-elegant'
+                ? '#FAFBFD'
+                : '#F5F6F7';
+        document.documentElement.dataset.theme = t === 'xmind-dark' ? 'dark' : 'light';
+        document.documentElement.style.setProperty('--bg-canvas', bg);
+        document.documentElement.style.background = bg;
+      })();
+    </script>
+  </head>
+  <body>
+    <!-- Invisible native window drag strip for frameless macOS overlay titlebar -->
+    <div class="desktop-titlebar-drag" data-tauri-drag-region></div>
+    <div id="app" class="app-booting"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
