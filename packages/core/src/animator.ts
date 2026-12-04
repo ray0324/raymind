@@ -2,7 +2,7 @@ import type { CameraState } from './camera';
 import type { LayoutNode, NodeId, Point } from './types';
 
 /**
- * Exact cubic-bezier(0.2, 0, 0, 1) ease curve matching Material / Feishu motion spec.
+ * Exact cubic-bezier(0.2, 0, 0, 1) ease curve matching standard emphasized ease-out motion spec.
  */
 export function cubicBezierEaseOut(t: number): number {
   if (t <= 0) return 0;

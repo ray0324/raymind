@@ -20,7 +20,7 @@ import { ContextMenuController } from './context-menu';
 import { MinimapController } from './minimap';
 import { NodePopoverController } from './node-popover';
 import { OutlineViewController } from './outline-view';
-import { createFeishuArchitectureSample, generateStressTree } from './sample-data';
+import { createArchitectureSample, generateStressTree } from './sample-data';
 import { createWorkbenchMarkup } from './template';
 import { showToast } from './toast';
 
@@ -53,7 +53,7 @@ export interface WorkbenchHandle {
   destroy(): void;
 }
 
-const DEFAULT_DOC_STORAGE_KEY = 'default-feishu-mindmap';
+const DEFAULT_DOC_STORAGE_KEY = 'default-mindmap';
 const THEME_PREF_KEY = 'mindmap-studio-theme';
 const EDGE_STYLE_PREF_KEY = 'mindmap-studio-edge-style';
 const DRAG_MODE_PREF_KEY = 'mindmap-studio-drag-mode';
@@ -92,7 +92,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const docStorageKey = options.storageKey ?? DEFAULT_DOC_STORAGE_KEY;
 
   // Apply persisted theme synchronously BEFORE async storage load to eliminate reload flash
-  const savedThemeName = host.getPreference(THEME_PREF_KEY) ?? 'feishu-light';
+  const savedThemeName = host.getPreference(THEME_PREF_KEY) ?? 'classic-light';
   const initialTheme = getThemeByName(savedThemeName);
   applyUiThemeMode(initialTheme);
 
@@ -149,7 +149,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   selectTheme.value = initialTheme.name;
 
   const saved = await host.loadDocument(docStorageKey);
-  const initialTree = saved?.tree ?? createFeishuArchitectureSample();
+  const initialTree = saved?.tree ?? createArchitectureSample();
 
   const savedDragMode: CanvasDragMode =
     host.getPreference(DRAG_MODE_PREF_KEY) === 'select' ? 'select' : 'pan';
@@ -450,7 +450,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   selectPreset.addEventListener('change', () => {
     const val = selectPreset.value;
     if (val === 'sample') {
-      doc.replaceTree(createFeishuArchitectureSample(), true);
+      doc.replaceTree(createArchitectureSample(), true);
     } else {
       doc.replaceTree(generateStressTree(Number(val)), true);
     }

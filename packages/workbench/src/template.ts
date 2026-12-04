@@ -20,7 +20,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
 
       <div class="toolbar-group">
         <select class="tb-select" id="select-theme" title="切换视觉主题">
-          <option value="feishu-light">主题：经典</option>
+          <option value="classic-light">主题：经典</option>
           <option value="minimal-elegant">主题：流光</option>
           <option value="xmind-classic">主题：彩虹</option>
           <option value="xmind-dark">主题：暗夜</option>

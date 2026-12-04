@@ -1,4 +1,4 @@
-import { FEISHU_THEME, type MindmapTheme } from '@mindmap/theme';
+import { CLASSIC_THEME, type MindmapTheme } from '@mindmap/theme';
 import { Animator } from './animator';
 import { Camera } from './camera';
 import { EditorOverlay } from './editor-overlay';
@@ -156,7 +156,7 @@ export class MindmapEngine {
   constructor(options: MindmapEngineOptions) {
     this.container = options.container;
     this.doc = options.document;
-    this.theme = options.theme ?? FEISHU_THEME;
+    this.theme = options.theme ?? CLASSIC_THEME;
     this.edgeStyle = options.edgeStyle ?? 'curve';
     this.dragMode = options.dragMode ?? 'pan';
     this.clipboard = options.clipboard ?? null;

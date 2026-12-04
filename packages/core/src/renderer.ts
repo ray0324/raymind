@@ -279,7 +279,7 @@ export function getNodePos(node: LayoutNode, overrides: Map<NodeId, Point> | nul
 }
 
 /**
- * Computes Feishu-style organic cubic Bezier curve endpoints between parent and child.
+ * Computes organic cubic Bezier curve endpoints between parent and child.
  * Shared between Canvas renderer and SVG exporter for 1:1 visual parity.
  */
 export function computeEdgeEndpoints(
@@ -640,7 +640,7 @@ export class ThreeLayerRenderer {
       drawCalls++;
     }
 
-    // 2. Render nodes (LOD simplified blocks at zoom < 0.3, full Feishu detail otherwise)
+    // 2. Render nodes (LOD simplified blocks at zoom < 0.3, full detail otherwise)
     if (isLowDetail) {
       for (let i = 0; i < visibleNodes.length; i++) {
         const node = visibleNodes[i];

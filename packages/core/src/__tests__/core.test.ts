@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FEISHU_THEME, XMIND_CLASSIC_THEME } from '@mindmap/theme';
+import { CLASSIC_THEME, XMIND_CLASSIC_THEME } from '@mindmap/theme';
 import {
   Camera,
   LayoutEngine,
@@ -54,7 +54,7 @@ describe('@mindmap/core', () => {
   it('TextMeasurer wraps long CJK/English text cleanly and caches results', () => {
     const measurer = new TextMeasurer();
     const res1 = measurer.measureText('这是一段用于测试高性能无限画布思维导图自动换行的长文本内容 with English words', {
-      fontFamily: FEISHU_THEME.fontFamily,
+      fontFamily: CLASSIC_THEME.fontFamily,
       fontSize: 14,
       fontWeight: 400,
       lineHeight: 21,
@@ -64,7 +64,7 @@ describe('@mindmap/core', () => {
     expect(res1.height).toBe(res1.lines.length * 21);
 
     const res2 = measurer.measureText('这是一段用于测试高性能无限画布思维导图自动换行的长文本内容 with English words', {
-      fontFamily: FEISHU_THEME.fontFamily,
+      fontFamily: CLASSIC_THEME.fontFamily,
       fontSize: 14,
       fontWeight: 400,
       lineHeight: 21,
@@ -75,7 +75,7 @@ describe('@mindmap/core', () => {
 
   it('LayoutEngine supports bidirectional & right modes and incremental local reflow', () => {
     const measurer = new TextMeasurer();
-    const layoutEngine = new LayoutEngine(FEISHU_THEME, measurer, 'mindmap');
+    const layoutEngine = new LayoutEngine(CLASSIC_THEME, measurer, 'mindmap');
     const tree = buildSyntheticTree(25);
 
     const full = layoutEngine.computeFullLayout(tree);
@@ -106,7 +106,7 @@ describe('@mindmap/core', () => {
 
   it('Handles 10,000-node layout & R-Tree viewport culling efficiently', () => {
     const measurer = new TextMeasurer();
-    const layoutEngine = new LayoutEngine(FEISHU_THEME, measurer, 'mindmap');
+    const layoutEngine = new LayoutEngine(CLASSIC_THEME, measurer, 'mindmap');
     const spatial = new SpatialIndex();
     const tree = buildSyntheticTree(10_000);
 

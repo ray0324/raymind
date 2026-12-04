@@ -103,8 +103,8 @@ export interface MindmapTheme {
   };
 }
 
-export const FEISHU_BRANCH_PALETTE: readonly BranchColorToken[] = [
-  { name: 'feishu-blue', main: '#3370FF', soft: 'rgba(51, 112, 255, 0.10)', border: 'rgba(51, 112, 255, 0.35)' },
+export const CLASSIC_BRANCH_PALETTE: readonly BranchColorToken[] = [
+  { name: 'azure-blue', main: '#3370FF', soft: 'rgba(51, 112, 255, 0.10)', border: 'rgba(51, 112, 255, 0.35)' },
   { name: 'mint-green', main: '#00B67A', soft: 'rgba(0, 182, 122, 0.10)', border: 'rgba(0, 182, 122, 0.35)' },
   { name: 'amber-orange', main: '#FF8800', soft: 'rgba(255, 136, 0, 0.10)', border: 'rgba(255, 136, 0, 0.35)' },
   { name: 'coral-red', main: '#F54A45', soft: 'rgba(245, 74, 69, 0.10)', border: 'rgba(245, 74, 69, 0.35)' },
@@ -142,8 +142,8 @@ export const MINIMAL_ELEGANT_PALETTE: readonly BranchColorToken[] = [
 const SHARED_FONT_FAMILY =
   '-apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif';
 
-export const FEISHU_THEME: MindmapTheme = {
-  name: 'feishu-light',
+export const CLASSIC_THEME: MindmapTheme = {
+  name: 'classic-light',
   label: '经典',
   isDark: false,
   fontFamily: SHARED_FONT_FAMILY,
@@ -156,7 +156,7 @@ export const FEISHU_THEME: MindmapTheme = {
     dotMinZoom: 0.35,
     lodMinZoom: 0.3,
   },
-  branchPalette: FEISHU_BRANCH_PALETTE,
+  branchPalette: CLASSIC_BRANCH_PALETTE,
   nodes: {
     root: {
       fontSize: 18,
@@ -514,8 +514,8 @@ export const XMIND_DARK_THEME: MindmapTheme = {
 
 /**
  * Minimal Chic Light theme ("简约流光"):
- * Combines XMind's graceful tapered primary Bezier trunks with Feishu's crisp
- * white floating primary cards and airy underline leaves on a warm alabaster canvas.
+ * Combines graceful tapered primary Bezier trunks with crisp white floating
+ * primary cards and airy underline leaves on a warm alabaster canvas.
  */
 export const MINIMAL_ELEGANT_THEME: MindmapTheme = {
   name: 'minimal-elegant',
@@ -639,14 +639,14 @@ export const MINIMAL_ELEGANT_THEME: MindmapTheme = {
 };
 
 export const MINDMAP_THEMES: readonly MindmapTheme[] = [
-  FEISHU_THEME,
+  CLASSIC_THEME,
   MINIMAL_ELEGANT_THEME,
   XMIND_CLASSIC_THEME,
   XMIND_DARK_THEME,
 ];
 
 export function getThemeByName(name: string): MindmapTheme {
-  return MINDMAP_THEMES.find((t) => t.name === name) ?? FEISHU_THEME;
+  return MINDMAP_THEMES.find((t) => t.name === name) ?? CLASSIC_THEME;
 }
 
 export function getNodeStyleForDepth(theme: MindmapTheme, depth: number): NodeStyleToken {

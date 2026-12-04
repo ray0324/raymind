@@ -57,7 +57,7 @@ body,
   pointer-events: none;
 }
 
-/* Floating Feishu-style toolbar */
+/* Floating toolbar */
 .toolbar {
   position: fixed;
   top: 12px;

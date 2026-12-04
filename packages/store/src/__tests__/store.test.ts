@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
 import { LayoutEngine, TextMeasurer } from '@mindmap/core';
 import {
-  FEISHU_THEME,
+  CLASSIC_THEME,
   MINIMAL_ELEGANT_THEME,
   XMIND_CLASSIC_THEME,
   XMIND_DARK_THEME,
@@ -80,14 +80,14 @@ describe('@mindmap/store', () => {
 
   it('Exports valid lossless vector SVG directly from LayoutResult across themes', () => {
     const tree = importFromMarkdown('# 根节点\n- 分支1\n  - 叶子节点\n- 分支2');
-    const feishuLayout = new LayoutEngine(FEISHU_THEME, new TextMeasurer()).computeFullLayout(tree);
-    const feishuSvg = exportToSvg(feishuLayout, FEISHU_THEME);
+    const classicLayout = new LayoutEngine(CLASSIC_THEME, new TextMeasurer()).computeFullLayout(tree);
+    const classicSvg = exportToSvg(classicLayout, CLASSIC_THEME);
 
-    expect(feishuSvg).toContain('<svg ');
-    expect(feishuSvg).toContain('根节点');
-    expect(feishuSvg).toContain('叶子节点');
-    expect(feishuSvg).toContain('<path d="M ');
-    expect(feishuSvg).toContain('</svg>');
+    expect(classicSvg).toContain('<svg ');
+    expect(classicSvg).toContain('根节点');
+    expect(classicSvg).toContain('叶子节点');
+    expect(classicSvg).toContain('<path d="M ');
+    expect(classicSvg).toContain('</svg>');
 
     // XMind Classic theme (tapered trunk + solid branch fill) & Dark theme
     const xmindLayout = new LayoutEngine(XMIND_CLASSIC_THEME, new TextMeasurer()).computeFullLayout(tree);
@@ -95,7 +95,7 @@ describe('@mindmap/store', () => {
     expect(xmindSvg).toContain(XMIND_CLASSIC_THEME.branchPalette[0].main);
     expect(xmindSvg).toContain(' Z" fill=');
 
-    // Minimal Elegant theme (tapered trunk + Feishu underline leaves)
+    // Minimal Elegant theme (tapered trunk + underline leaves)
     const minimalLayout = new LayoutEngine(MINIMAL_ELEGANT_THEME, new TextMeasurer()).computeFullLayout(tree);
     const minimalSvg = exportToSvg(minimalLayout, MINIMAL_ELEGANT_THEME);
     expect(minimalSvg).toContain(' Z" fill=');
@@ -250,7 +250,7 @@ describe('@mindmap/store', () => {
       expect(tree.nodes[cid].side).toBeUndefined();
     }
 
-    const layoutEngine = new LayoutEngine(FEISHU_THEME, new TextMeasurer(), 'mindmap');
+    const layoutEngine = new LayoutEngine(CLASSIC_THEME, new TextMeasurer(), 'mindmap');
     const biLayout = layoutEngine.computeFullLayout(tree);
     const biSides = new Set(root.children.map((cid) => biLayout.nodes.get(cid)!.side));
     expect(biSides.has('left')).toBe(true);

@@ -40,7 +40,7 @@ function buildTreeFromSeed(seed: SeedNode): MindmapTreeData {
   return { rootId, nodes };
 }
 
-export function createFeishuArchitectureSample(): MindmapTreeData {
+export function createArchitectureSample(): MindmapTreeData {
   return buildTreeFromSeed({
     text: '高性能无限画布思维导图',
     tags: ['v1.0', '60fps'],
