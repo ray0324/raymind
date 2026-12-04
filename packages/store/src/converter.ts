@@ -33,6 +33,25 @@ function escapeXml(str: string): string {
     .replace(/'/g, '&apos;');
 }
 
+function unescapeXml(str: string): string {
+  return str.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_m, entity: string) => {
+    if (entity === 'amp') return '&';
+    if (entity === 'lt') return '<';
+    if (entity === 'gt') return '>';
+    if (entity === 'quot') return '"';
+    if (entity === 'apos') return "'";
+    if (entity.startsWith('#x') || entity.startsWith('#X')) {
+      const code = Number.parseInt(entity.slice(2), 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    }
+    if (entity.startsWith('#')) {
+      const code = Number.parseInt(entity.slice(1), 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    }
+    return '';
+  });
+}
+
 // ==================== Markdown Bidirectional Converter ====================
 
 export function exportToMarkdown(tree: MindmapTreeData): string {
@@ -441,6 +460,324 @@ export function importFromXmind(buffer: ArrayBuffer): MindmapTreeData {
   };
 
   const rootId = convertTopic(rootTopic, null);
+  return { rootId, nodes };
+}
+
+// ==================== FreeMind (.mm XML) Importer ====================
+
+interface XmlElement {
+  tag: string;
+  attrs: Record<string, string>;
+  children: Array<XmlElement | string>;
+}
+
+function parseXmlDocument(raw: string): XmlElement | null {
+  const xml = raw.replace(/^\uFEFF/, '');
+  const len = xml.length;
+  const stack: XmlElement[] = [];
+  let root: XmlElement | null = null;
+  let i = 0;
+
+  while (i < len) {
+    const lt = xml.indexOf('<', i);
+    if (lt === -1) {
+      const text = xml.slice(i);
+      if (stack.length > 0 && text.length > 0) {
+        stack[stack.length - 1].children.push(unescapeXml(text));
+      }
+      break;
+    }
+
+    if (lt > i && stack.length > 0) {
+      stack[stack.length - 1].children.push(unescapeXml(xml.slice(i, lt)));
+    }
+
+    // Comment <!-- ... -->
+    if (xml.startsWith('<!--', lt)) {
+      const end = xml.indexOf('-->', lt + 4);
+      i = end === -1 ? len : end + 3;
+      continue;
+    }
+
+    // CDATA <![CDATA[ ... ]]>
+    if (xml.startsWith('<![CDATA[', lt)) {
+      const end = xml.indexOf(']]>', lt + 9);
+      const data = end === -1 ? xml.slice(lt + 9) : xml.slice(lt + 9, end);
+      if (stack.length > 0 && data.length > 0) {
+        stack[stack.length - 1].children.push(data);
+      }
+      i = end === -1 ? len : end + 3;
+      continue;
+    }
+
+    // Processing instruction <? ... ?>
+    if (xml.startsWith('<?', lt)) {
+      const end = xml.indexOf('?>', lt + 2);
+      i = end === -1 ? len : end + 2;
+      continue;
+    }
+
+    // DOCTYPE or other <! ... > declaration
+    if (xml.startsWith('<!', lt)) {
+      const end = xml.indexOf('>', lt + 2);
+      i = end === -1 ? len : end + 1;
+      continue;
+    }
+
+    // Closing tag </tag>
+    if (xml[lt + 1] === '/') {
+      const end = xml.indexOf('>', lt + 2);
+      if (end === -1) break;
+      const closeName = xml.slice(lt + 2, end).trim().toLowerCase();
+      for (let s = stack.length - 1; s >= 0; s--) {
+        if (stack[s].tag === closeName) {
+          stack.length = s;
+          break;
+        }
+      }
+      i = end + 1;
+      continue;
+    }
+
+    // Opening or self-closing tag <tag attr="val" ... />
+    let p = lt + 1;
+    while (p < len && /\s/.test(xml[p])) p++;
+    const nameStart = p;
+    while (p < len && !/[\s/>]/.test(xml[p])) p++;
+    const tag = xml.slice(nameStart, p).toLowerCase();
+    if (!tag) {
+      i = lt + 1;
+      continue;
+    }
+
+    const attrs: Record<string, string> = {};
+    let selfClosing = false;
+
+    while (p < len) {
+      while (p < len && /\s/.test(xml[p])) p++;
+      if (p >= len) break;
+
+      if (xml[p] === '>') {
+        p++;
+        break;
+      }
+      if (xml[p] === '/' && xml[p + 1] === '>') {
+        selfClosing = true;
+        p += 2;
+        break;
+      }
+
+      const attrStart = p;
+      while (p < len && !/[\s=/>]/.test(xml[p])) p++;
+      const attrName = xml.slice(attrStart, p).toLowerCase();
+
+      while (p < len && /\s/.test(xml[p])) p++;
+      let attrVal = '';
+      if (xml[p] === '=') {
+        p++;
+        while (p < len && /\s/.test(xml[p])) p++;
+        const quote = xml[p];
+        if (quote === '"' || quote === "'") {
+          p++;
+          const valStart = p;
+          while (p < len && xml[p] !== quote) p++;
+          attrVal = unescapeXml(xml.slice(valStart, p));
+          if (p < len) p++;
+        } else {
+          const valStart = p;
+          while (p < len && !/[\s/>]/.test(xml[p])) p++;
+          attrVal = unescapeXml(xml.slice(valStart, p));
+        }
+      }
+      if (attrName) {
+        attrs[attrName] = attrVal;
+      }
+    }
+
+    const el: XmlElement = { tag, attrs, children: [] };
+    if (stack.length > 0) {
+      stack[stack.length - 1].children.push(el);
+    } else if (!root) {
+      root = el;
+    }
+
+    if (!selfClosing) {
+      stack.push(el);
+    }
+    i = p;
+  }
+
+  return root;
+}
+
+function extractXmlPlainText(el: XmlElement): string {
+  const parts: string[] = [];
+  const blockTags = new Set(['p', 'div', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'tr']);
+  const pushNewline = () => {
+    const last = parts[parts.length - 1];
+    if (parts.length > 0 && last !== '\n' && !last.endsWith('\n')) {
+      parts.push('\n');
+    }
+  };
+
+  const walk = (node: XmlElement | string) => {
+    if (typeof node === 'string') {
+      parts.push(node);
+      return;
+    }
+    if (node.tag === 'head' || node.tag === 'style' || node.tag === 'script') return;
+    if (node.tag === 'br') {
+      parts.push('\n');
+      return;
+    }
+    const isBlock = blockTags.has(node.tag);
+    if (isBlock) pushNewline();
+    for (const child of node.children) {
+      walk(child);
+    }
+    if (isBlock) pushNewline();
+  };
+
+  walk(el);
+  return parts
+    .join('')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function mapFreemindPriority(icons: string[]): PriorityLevel | undefined {
+  for (const builtin of icons) {
+    if (builtin === 'full-1') return 'P0';
+    if (builtin === 'full-2') return 'P1';
+    if (builtin === 'full-3') return 'P2';
+    if (builtin === 'full-4') return 'P3';
+  }
+  return undefined;
+}
+
+function mapFreemindProgress(icons: string[]): number | undefined {
+  const map: Record<string, number> = {
+    '0%': 0,
+    '25%': 25,
+    '50%': 50,
+    '75%': 75,
+    '100%': 100,
+    button_ok: 100,
+    yes: 100,
+  };
+  for (const builtin of icons) {
+    if (builtin in map) return map[builtin];
+  }
+  return undefined;
+}
+
+export function importFromFreemind(xml: string): MindmapTreeData {
+  const docRoot = parseXmlDocument(xml);
+  if (!docRoot) {
+    throw new Error('Invalid FreeMind (.mm) file: empty or malformed XML.');
+  }
+
+  const rootNodeEl =
+    docRoot.tag === 'node'
+      ? docRoot
+      : docRoot.tag === 'map'
+        ? docRoot.children.find(
+            (c): c is XmlElement => typeof c !== 'string' && c.tag === 'node'
+          )
+        : null;
+
+  if (!rootNodeEl) {
+    throw new Error('Invalid FreeMind (.mm) file: root <node> not found inside <map>.');
+  }
+
+  const nodes: Record<NodeId, MindmapNodeData> = {};
+
+  const convertNode = (
+    el: XmlElement,
+    parentId: NodeId | null,
+    depth: number
+  ): NodeId => {
+    const id = createNodeId(parentId ? 'fm' : 'root');
+    const childElements = el.children.filter((c): c is XmlElement => typeof c !== 'string');
+
+    const icons = childElements
+      .filter((c) => c.tag === 'icon' && typeof c.attrs.builtin === 'string')
+      .map((c) => c.attrs.builtin.toLowerCase());
+
+    let text = (el.attrs.text ?? '').trim();
+    let note: string | undefined;
+
+    for (const child of childElements) {
+      if (child.tag === 'richcontent') {
+        const type = (child.attrs.type ?? '').toUpperCase();
+        if (type === 'NODE' && !text) {
+          text = extractXmlPlainText(child);
+        } else if (type === 'NOTE') {
+          const noteText = extractXmlPlainText(child);
+          if (noteText) note = noteText;
+        }
+      }
+    }
+
+    if (!note && el.attrs.link) {
+      note = el.attrs.link.trim() || undefined;
+    }
+
+    const pos = (el.attrs.position ?? '').toLowerCase();
+    const side =
+      depth === 1 && (pos === 'left' || pos === 'right') ? pos : undefined;
+
+    const collapsed =
+      parentId !== null && (el.attrs.folded ?? '').toLowerCase() === 'true'
+        ? true
+        : undefined;
+
+    const node: MindmapNodeData = {
+      id,
+      parentId,
+      text: text || '未命名主题',
+      collapsed,
+      side,
+      priority: mapFreemindPriority(icons),
+      progress: mapFreemindProgress(icons),
+      note,
+      children: [],
+    };
+    nodes[id] = node;
+
+    for (const child of childElements) {
+      if (child.tag === 'node') {
+        node.children.push(convertNode(child, id, depth + 1));
+      }
+    }
+    return id;
+  };
+
+  const rootId = convertNode(rootNodeEl, null, 0);
+
+  // Many FreeMind exporters (e.g. Baidu Naotu / XMind / ProcessOn) stamp POSITION="right"
+  // on every depth-1 node by default. If all depth-1 nodes share only one side, leave `side`
+  // unset so bidirectional Mindmap mode can auto-balance left/right while Right Logic mode
+  // still aligns everything to the right.
+  const rootNode = nodes[rootId];
+  let hasLeft = false;
+  let hasRight = false;
+  for (const cid of rootNode.children) {
+    const side = nodes[cid]?.side;
+    if (side === 'left') hasLeft = true;
+    else if (side === 'right') hasRight = true;
+  }
+  if (!(hasLeft && hasRight)) {
+    for (const cid of rootNode.children) {
+      if (nodes[cid]) {
+        nodes[cid].side = undefined;
+      }
+    }
+  }
+
   return { rootId, nodes };
 }
 

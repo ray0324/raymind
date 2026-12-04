@@ -10,6 +10,7 @@ import {
   exportToJson,
   exportToMarkdown,
   exportToSvg,
+  importFromFreemind,
   importFromJson,
   importFromMarkdown,
   importFromXmind,
@@ -241,17 +242,19 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('click', closeMenus);
 
   // Import handlers
-  let pendingImportType: 'xmind' | 'md' | 'json' = 'md';
+  let pendingImportType: 'xmind' | 'mm' | 'md' | 'json' = 'md';
   importMenu.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-import]');
     if (!btn) return;
-    pendingImportType = btn.dataset.import as 'xmind' | 'md' | 'json';
+    pendingImportType = btn.dataset.import as 'xmind' | 'mm' | 'md' | 'json';
     fileInput.accept =
       pendingImportType === 'xmind'
         ? '.xmind'
-        : pendingImportType === 'md'
-          ? '.md,.markdown,.txt'
-          : '.json';
+        : pendingImportType === 'mm'
+          ? '.mm,.xml'
+          : pendingImportType === 'md'
+            ? '.md,.markdown,.txt'
+            : '.json';
     fileInput.value = '';
     fileInput.click();
     closeMenus();
@@ -264,6 +267,11 @@ async function bootstrap(): Promise<void> {
       if (pendingImportType === 'xmind') {
         const buf = await file.arrayBuffer();
         const tree = importFromXmind(buf);
+        doc.replaceTree(tree, false);
+        showToast(`已导入 ${file.name}`);
+      } else if (pendingImportType === 'mm') {
+        const text = await file.text();
+        const tree = importFromFreemind(text);
         doc.replaceTree(tree, false);
         showToast(`已导入 ${file.name}`);
       } else if (pendingImportType === 'md') {

@@ -12,6 +12,7 @@ import {
   MindmapDocument,
   exportToMarkdown,
   exportToSvg,
+  importFromFreemind,
   importFromMarkdown,
   importFromXmind,
 } from '../index';
@@ -173,6 +174,88 @@ describe('@mindmap/store', () => {
     expect(child.progress).toBe(50);
     expect(child.tags).toEqual(['前端', 'Canvas']);
     expect(child.children.length).toBe(1);
+  });
+
+  it('Imports FreeMind (.mm) XML preserving hierarchy, position, folded state, icons, entities, and richcontent', () => {
+    const mm = `
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- sample FreeMind export -->
+<map version="1.0.1">
+  <node ID="root" TEXT="基金(Fund)">
+    <node TEXT="注意：带action号 &amp; koca接口" ID="n1" STYLE="bubble" POSITION="right"/>
+    <node TEXT="基金排行(FundMall)" ID="n2" STYLE="bubble" POSITION="right" FOLDED="true">
+      <icon BUILTIN="full-1"/>
+      <icon BUILTIN="50%"/>
+      <richcontent TYPE="NOTE"><html><body><p>行情备注</p><p>第二行</p></body></html></richcontent>
+      <node TEXT=" /product-service/fund/queryFundList?a=1&amp;b=2" ID="n2_1" STYLE="fork"/>
+    </node>
+    <node ID="n3" POSITION="left">
+      <richcontent TYPE="NODE"><html><body><p>富文本标题</p></body></html></richcontent>
+      <icon BUILTIN="full-3"/>
+      <icon BUILTIN="button_ok"/>
+      <node TEXT="A &lt; B &gt; C" ID="n3_1" STYLE="fork"/>
+    </node>
+  </node>
+</map>`;
+
+    const tree = importFromFreemind(mm);
+    const root = tree.nodes[tree.rootId];
+    expect(root.text).toBe('基金(Fund)');
+    expect(root.children.length).toBe(3);
+
+    const first = tree.nodes[root.children[0]];
+    expect(first.text).toBe('注意：带action号 & koca接口');
+    expect(first.side).toBe('right');
+    expect(first.children.length).toBe(0);
+
+    const second = tree.nodes[root.children[1]];
+    expect(second.text).toBe('基金排行(FundMall)');
+    expect(second.side).toBe('right');
+    expect(second.collapsed).toBe(true);
+    expect(second.priority).toBe('P0');
+    expect(second.progress).toBe(50);
+    expect(second.note).toBe('行情备注\n第二行');
+    expect(second.children.length).toBe(1);
+    expect(tree.nodes[second.children[0]].text).toBe('/product-service/fund/queryFundList?a=1&b=2');
+
+    const third = tree.nodes[root.children[2]];
+    expect(third.text).toBe('富文本标题');
+    expect(third.side).toBe('left');
+    expect(third.priority).toBe('P2');
+    expect(third.progress).toBe(100);
+    expect(tree.nodes[third.children[0]].text).toBe('A < B > C');
+
+    expect(() => importFromFreemind('<invalid/>')).toThrow();
+  });
+
+  it('Allows FreeMind maps with all POSITION="right" to switch between bidirectional and right layouts', () => {
+    const mm = `
+<map>
+  <node ID="root" TEXT="基金(Fund)">
+    <node TEXT="分支 1" POSITION="right"/>
+    <node TEXT="分支 2" POSITION="right"/>
+    <node TEXT="分支 3" POSITION="right"/>
+    <node TEXT="分支 4" POSITION="right"/>
+  </node>
+</map>`;
+
+    const tree = importFromFreemind(mm);
+    const root = tree.nodes[tree.rootId];
+    for (const cid of root.children) {
+      expect(tree.nodes[cid].side).toBeUndefined();
+    }
+
+    const layoutEngine = new LayoutEngine(FEISHU_THEME, new TextMeasurer(), 'mindmap');
+    const biLayout = layoutEngine.computeFullLayout(tree);
+    const biSides = new Set(root.children.map((cid) => biLayout.nodes.get(cid)!.side));
+    expect(biSides.has('left')).toBe(true);
+    expect(biSides.has('right')).toBe(true);
+
+    layoutEngine.setMode('right');
+    const rightLayout = layoutEngine.computeFullLayout(tree);
+    const rightSides = new Set(root.children.map((cid) => rightLayout.nodes.get(cid)!.side));
+    expect(rightSides.has('left')).toBe(false);
+    expect(rightSides.has('right')).toBe(true);
   });
 
   it('Supports insertParent, deleteNodePromoteChildren, subtree collapse, and batch attribute updates', () => {
