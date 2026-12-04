@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "packageManager": "pnpm@12.26.0",
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -19,8 +20,8 @@
   },
   "devDependencies": {
     "@types/rbush": "^4.0.0",
-    "typescript": "^5.8.3",
-    "vite": "^6.2.0",
-    "vitest": "^3.1.1"
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   }
 }

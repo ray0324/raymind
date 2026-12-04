@@ -13,7 +13,7 @@
   "dependencies": {
     "@mindmap/core": "workspace:*",
     "@mindmap/theme": "workspace:*",
-    "fflate": "^0.8.2"
+    "fflate": "^0.8.3"
   },
   "scripts": {
     "build": "tsc -b"
