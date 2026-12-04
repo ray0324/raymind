@@ -1,5 +1,5 @@
 {
-  "name": "@mindmap/demo",
+  "name": "@mindmap/web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,8 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@mindmap/core": "workspace:*",
-    "@mindmap/store": "workspace:*",
-    "@mindmap/theme": "workspace:*"
+    "@mindmap/platform": "workspace:*",
+    "@mindmap/workbench": "workspace:*"
   }
 }

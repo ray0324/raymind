@@ -21,17 +21,14 @@ importers:
         specifier: ^3.1.1
         version: 3.2.7
 
-  apps/demo:
+  apps/web:
     dependencies:
-      '@mindmap/core':
+      '@mindmap/platform':
         specifier: workspace:*
-        version: link:../../packages/core
-      '@mindmap/store':
+        version: link:../../packages/platform
+      '@mindmap/workbench':
         specifier: workspace:*
-        version: link:../../packages/store
-      '@mindmap/theme':
-        specifier: workspace:*
-        version: link:../../packages/theme
+        version: link:../../packages/workbench
 
   packages/core:
     dependencies:
@@ -41,6 +38,15 @@ importers:
       rbush:
         specifier: ^4.0.1
         version: 4.0.1
+
+  packages/platform:
+    dependencies:
+      '@mindmap/core':
+        specifier: workspace:*
+        version: link:../core
+      '@mindmap/store':
+        specifier: workspace:*
+        version: link:../store
 
   packages/store:
     dependencies:
@@ -55,6 +61,21 @@ importers:
         version: 0.8.3
 
   packages/theme: {}
+
+  packages/workbench:
+    dependencies:
+      '@mindmap/core':
+        specifier: workspace:*
+        version: link:../core
+      '@mindmap/platform':
+        specifier: workspace:*
+        version: link:../platform
+      '@mindmap/store':
+        specifier: workspace:*
+        version: link:../store
+      '@mindmap/theme':
+        specifier: workspace:*
+        version: link:../theme
 
 packages:
 

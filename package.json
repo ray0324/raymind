@@ -8,9 +8,11 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "pnpm --filter @mindmap/demo dev",
+    "dev": "pnpm --filter @mindmap/web dev",
+    "dev:web": "pnpm --filter @mindmap/web dev",
     "build": "pnpm -r build",
-    "typecheck": "tsc -b packages/theme packages/core packages/store apps/demo",
+    "build:web": "pnpm --filter @mindmap/web... build",
+    "typecheck": "tsc -b packages/theme packages/core packages/store packages/platform packages/workbench apps/web",
     "test": "vitest run"
   },
   "devDependencies": {

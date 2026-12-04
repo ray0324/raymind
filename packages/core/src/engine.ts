@@ -9,6 +9,7 @@ import { TextMeasurer } from './text-measurer';
 import type {
   BBox,
   CanvasDragMode,
+  ClipboardAdapter,
   DragState,
   DropTarget,
   EdgeStyle,
@@ -30,6 +31,8 @@ export interface MindmapEngineOptions {
   layoutMode?: LayoutMode;
   edgeStyle?: EdgeStyle;
   dragMode?: CanvasDragMode;
+  /** Optional host clipboard adapter (e.g. Tauri clipboard plugin on desktop) */
+  clipboard?: ClipboardAdapter;
 }
 
 export interface ContextMenuEventPayload {
@@ -144,6 +147,8 @@ export class MindmapEngine {
   };
 
   private listeners = new Map<EventKey, Set<Listener<any>>>();
+  private clipboard: ClipboardAdapter | null = null;
+  private dprMediaQuery: MediaQueryList | null = null;
   private resizeObserver: ResizeObserver;
   private unsubscribeDoc: () => void;
   private destroyed = false;
@@ -154,6 +159,7 @@ export class MindmapEngine {
     this.theme = options.theme ?? FEISHU_THEME;
     this.edgeStyle = options.edgeStyle ?? 'curve';
     this.dragMode = options.dragMode ?? 'pan';
+    this.clipboard = options.clipboard ?? null;
 
     // Ensure container acts as positioned host
     const computedPos = window.getComputedStyle(this.container).position;
@@ -216,9 +222,10 @@ export class MindmapEngine {
       }
     });
 
-    // Observe container resize
+    // Observe container resize & multi-monitor DPR switches
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(this.container);
+    this.watchDevicePixelRatio();
 
     // Bind input events
     const target = this.renderer.overlayCanvas;
@@ -492,7 +499,9 @@ export class MindmapEngine {
     const md = this.serializeSubtreeToIndentedText(selId, 0);
     this.lastClipboardFallback = md;
     try {
-      if (navigator.clipboard?.writeText) {
+      if (this.clipboard) {
+        await this.clipboard.writeText(md);
+      } else if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(md);
       }
       return true;
@@ -514,7 +523,9 @@ export class MindmapEngine {
     if (!destId) return false;
     let text = '';
     try {
-      if (navigator.clipboard?.readText) {
+      if (this.clipboard) {
+        text = (await this.clipboard.readText()) ?? '';
+      } else if (navigator.clipboard?.readText) {
         text = await navigator.clipboard.readText();
       }
     } catch {
@@ -575,7 +586,7 @@ export class MindmapEngine {
    * High-resolution offscreen PNG export (2x DPR by default) covering the full content bounding box,
    * independent of the current viewport size, with safe GPU pixel-budget protection.
    */
-  public exportPngDataUrl(scale = 2, padding = 48): string {
+  private renderOffscreenExportCanvas(scale = 2, padding = 48): HTMLCanvasElement {
     const bbox = this.layout.contentBBox;
     const worldW = Math.max(200, bbox.maxX - bbox.minX + padding * 2);
     const worldH = Math.max(120, bbox.maxY - bbox.minY + padding * 2);
@@ -607,7 +618,22 @@ export class MindmapEngine {
     const allList = Array.from(this.layout.nodes.values());
     this.renderer.renderSceneToContext(ctx, allList, this.layout.nodes, null, null, false, 1);
 
-    return canvas.toDataURL('image/png');
+    return canvas;
+  }
+
+  public exportPngDataUrl(scale = 2, padding = 48): string {
+    return this.renderOffscreenExportCanvas(scale, padding).toDataURL('image/png');
+  }
+
+  public async exportPngBytes(scale = 2, padding = 48): Promise<Uint8Array> {
+    const canvas = this.renderOffscreenExportCanvas(scale, padding);
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((result) => {
+        if (result) resolve(result);
+        else reject(new Error('Failed to encode offscreen PNG blob.'));
+      }, 'image/png');
+    });
+    return new Uint8Array(await blob.arrayBuffer());
   }
 
   public destroy(): void {
@@ -615,6 +641,10 @@ export class MindmapEngine {
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
+    }
+    if (this.dprMediaQuery) {
+      this.dprMediaQuery.removeEventListener('change', this.handleDprChange);
+      this.dprMediaQuery = null;
     }
     this.unsubscribeDoc();
     this.resizeObserver.disconnect();
@@ -916,6 +946,21 @@ export class MindmapEngine {
       x: e.clientX - rect.left,
       y: e.clientY - rect.top,
     };
+  }
+
+  private handleDprChange = (): void => {
+    this.watchDevicePixelRatio();
+    this.handleResize();
+  };
+
+  private watchDevicePixelRatio(): void {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    if (this.dprMediaQuery) {
+      this.dprMediaQuery.removeEventListener('change', this.handleDprChange);
+    }
+    const dpr = window.devicePixelRatio || 1;
+    this.dprMediaQuery = window.matchMedia(`(resolution: ${dpr}dppx)`);
+    this.dprMediaQuery.addEventListener('change', this.handleDprChange, { once: true });
   }
 
   private handleResize(): void {

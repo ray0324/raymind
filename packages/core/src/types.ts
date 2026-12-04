@@ -136,6 +136,11 @@ export interface PerformanceMetrics {
   lastRenderMs: number;
 }
 
+export interface ClipboardAdapter {
+  readText(): Promise<string | null>;
+  writeText(text: string): Promise<void>;
+}
+
 /**
  * Decoupled document adapter interface implemented by @mindmap/store
  * (or any future Loro CRDT store) so @mindmap/core stays framework & store agnostic.

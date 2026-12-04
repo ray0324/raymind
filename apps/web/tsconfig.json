@@ -4,9 +4,8 @@
     "noEmit": true
   },
   "references": [
-    { "path": "../../packages/theme" },
-    { "path": "../../packages/core" },
-    { "path": "../../packages/store" }
+    { "path": "../../packages/platform" },
+    { "path": "../../packages/workbench" }
   ],
   "include": ["src"]
 }

@@ -9,10 +9,15 @@ import {
   getThemeByName,
 } from '@mindmap/theme';
 import {
+  MINDMAP_FILE_SCHEMA_VERSION,
   MindmapDocument,
+  exportDocumentEnvelope,
+  exportToJson,
   exportToMarkdown,
   exportToSvg,
+  importDocumentEnvelope,
   importFromFreemind,
+  importFromJson,
   importFromMarkdown,
   importFromXmind,
 } from '../index';
@@ -300,5 +305,29 @@ describe('@mindmap/store', () => {
     expect(doc.getNode(a1)?.parentId).toBe(wrapper);
     expect(doc.getNode(a2)?.parentId).toBe(wrapper);
     expect(doc.getNode(wrapper!)?.children).toEqual([a1, a2]);
+  });
+
+  it('Round-trips versioned MindmapFileEnvelope and remains compatible with legacy raw tree JSON', () => {
+    const tree = importFromMarkdown('# 双端文档\n- Web 端\n- Tauri 桌面端');
+    const serialized = exportDocumentEnvelope(tree, {
+      title: '双端文档',
+      theme: 'minimal-elegant',
+      layoutMode: 'right',
+      edgeStyle: 'orthogonal',
+    });
+
+    const parsedObj = JSON.parse(serialized);
+    expect(parsedObj.schemaVersion).toBe(MINDMAP_FILE_SCHEMA_VERSION);
+    expect(parsedObj.app).toBe('mindmap-studio');
+
+    const imported = importDocumentEnvelope(serialized);
+    expect(imported.tree.nodes[imported.tree.rootId].text).toBe('双端文档');
+    expect(imported.meta?.theme).toBe('minimal-elegant');
+    expect(imported.meta?.edgeStyle).toBe('orthogonal');
+
+    // Legacy raw tree JSON still loads cleanly via both importDocumentEnvelope and importFromJson
+    const legacyJson = exportToJson(tree);
+    expect(importFromJson(legacyJson).nodes[tree.rootId].text).toBe('双端文档');
+    expect(importFromJson(serialized).nodes[tree.rootId].text).toBe('双端文档');
   });
 });

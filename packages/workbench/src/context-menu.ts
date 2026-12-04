@@ -260,12 +260,12 @@ export class ContextMenuController {
       },
       { type: 'divider' },
       {
-        label: this.engine.getDragMode() === 'pan' ? '切换为框选模式' : '切换为平移模式',
+        label: this.engine.getDragMode() === 'pan' ? '切换为选择模式' : '切换为平移模式',
         shortcut: this.engine.getDragMode() === 'pan' ? 'V' : 'H',
         onSelect: () => {
           const next = this.engine.getDragMode() === 'pan' ? 'select' : 'pan';
           this.engine.setDragMode(next);
-          showToast(next === 'pan' ? '已切换为平移模式 (H)' : '已切换为框选模式 (V)');
+          showToast(next === 'pan' ? '已切换为平移模式 (H)' : '已切换为选择模式 (V)');
         },
       },
       {

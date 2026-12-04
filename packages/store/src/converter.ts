@@ -781,16 +781,65 @@ export function importFromFreemind(xml: string): MindmapTreeData {
   return { rootId, nodes };
 }
 
-// ==================== JSON Serialization ====================
+// ==================== JSON & Versioned Document Envelope Serialization ====================
+
+export const MINDMAP_FILE_SCHEMA_VERSION = 1 as const;
+
+export interface MindmapFileMeta {
+  title?: string;
+  theme?: string;
+  layoutMode?: 'mindmap' | 'right';
+  edgeStyle?: EdgeStyle;
+  updatedAt?: number;
+}
+
+export interface MindmapFileEnvelope {
+  schemaVersion: typeof MINDMAP_FILE_SCHEMA_VERSION;
+  app: 'mindmap-studio';
+  meta: MindmapFileMeta;
+  tree: MindmapTreeData;
+}
+
+export function exportDocumentEnvelope(
+  tree: MindmapTreeData,
+  meta: MindmapFileMeta = {}
+): string {
+  const envelope: MindmapFileEnvelope = {
+    schemaVersion: MINDMAP_FILE_SCHEMA_VERSION,
+    app: 'mindmap-studio',
+    meta: {
+      updatedAt: Date.now(),
+      ...meta,
+    },
+    tree,
+  };
+  return JSON.stringify(envelope, null, 2);
+}
+
+export function importDocumentEnvelope(json: string): {
+  tree: MindmapTreeData;
+  meta?: MindmapFileMeta;
+} {
+  const parsed = JSON.parse(json) as Partial<MindmapFileEnvelope> & Partial<MindmapTreeData>;
+  if (
+    parsed &&
+    parsed.schemaVersion === MINDMAP_FILE_SCHEMA_VERSION &&
+    parsed.tree &&
+    typeof parsed.tree.rootId === 'string' &&
+    Boolean(parsed.tree.nodes?.[parsed.tree.rootId])
+  ) {
+    return { tree: parsed.tree, meta: parsed.meta };
+  }
+  if (parsed && typeof parsed.rootId === 'string' && parsed.nodes?.[parsed.rootId]) {
+    return { tree: parsed as MindmapTreeData };
+  }
+  throw new Error('Invalid Mindmap JSON format.');
+}
 
 export function exportToJson(tree: MindmapTreeData): string {
   return JSON.stringify(tree, null, 2);
 }
 
 export function importFromJson(json: string): MindmapTreeData {
-  const parsed = JSON.parse(json) as MindmapTreeData;
-  if (!parsed || typeof parsed.rootId !== 'string' || !parsed.nodes?.[parsed.rootId]) {
-    throw new Error('Invalid Mindmap JSON format.');
-  }
-  return parsed;
+  return importDocumentEnvelope(json).tree;
 }
