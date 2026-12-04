@@ -2,6 +2,7 @@ import type { BranchColorToken, NodeStyleToken } from '@mindmap/theme';
 
 export type NodeId = string;
 export type LayoutMode = 'mindmap' | 'right';
+export type EdgeStyle = 'curve' | 'orthogonal';
 export type CanvasDragMode = 'pan' | 'select';
 export type NodeSide = 'left' | 'right' | 'center';
 export type PriorityLevel = 'P0' | 'P1' | 'P2' | 'P3';

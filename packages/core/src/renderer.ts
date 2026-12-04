@@ -3,6 +3,7 @@ import type { Camera } from './camera';
 import type { SpatialIndex } from './spatial-index';
 import type {
   DragState,
+  EdgeStyle,
   LayoutNode,
   MarqueeState,
   NodeId,
@@ -34,6 +35,123 @@ export interface TaperedTrunkGeometry {
   forwardSegments: CubicBezierSegment[];
   endCap: Point;
   backwardSegments: CubicBezierSegment[];
+}
+
+export interface OrthogonalEdgeGeometry {
+  startX: number;
+  startY: number;
+  cornerX: number;
+  arcStartY: number;
+  arcEndX: number;
+  endX: number;
+  endY: number;
+  radius: number;
+  sweep: 0 | 1;
+  isStraight: boolean;
+}
+
+const DEFAULT_ORTHOGONAL_RADIUS = 10;
+
+/**
+ * Computes an orthogonal branch connector:
+ * 1. Horizontal lead-out from parent to shared vertical spine (cornerX)
+ * 2. Sharp 90-degree vertical turn toward child Y
+ * 3. Rounded (filleted) 90-degree turn horizontally into child
+ * Shared between Canvas renderer and SVG exporter for 1:1 visual parity.
+ */
+export function computeOrthogonalEdgeGeometry(
+  e: Pick<EdgeEndpoints, 'startX' | 'startY' | 'endX' | 'endY'>,
+  cornerRadius = DEFAULT_ORTHOGONAL_RADIUS
+): OrthogonalEdgeGeometry {
+  const dx = e.endX - e.startX;
+  const dy = e.endY - e.startY;
+  const absDx = Math.abs(dx);
+  const absDy = Math.abs(dy);
+  const dirX = dx >= 0 ? 1 : -1;
+  const dirY = dy >= 0 ? 1 : -1;
+
+  if (absDy < 0.5 || absDx < 1) {
+    return {
+      startX: e.startX,
+      startY: e.startY,
+      cornerX: e.startX + dx * 0.5,
+      arcStartY: e.endY,
+      arcEndX: e.endX,
+      endX: e.endX,
+      endY: e.endY,
+      radius: 0,
+      sweep: 0,
+      isStraight: true,
+    };
+  }
+
+  const leadX = Math.min(28, absDx * 0.42);
+  const cornerX = e.startX + dirX * leadX;
+  const remainingX = Math.abs(e.endX - cornerX);
+  const radius = Math.min(cornerRadius, absDy, remainingX);
+  const arcStartY = e.endY - dirY * radius;
+  const arcEndX = cornerX + dirX * radius;
+  const sweep: 0 | 1 = dirX * dirY < 0 ? 1 : 0;
+
+  return {
+    startX: e.startX,
+    startY: e.startY,
+    cornerX,
+    arcStartY,
+    arcEndX,
+    endX: e.endX,
+    endY: e.endY,
+    radius,
+    sweep,
+    isStraight: false,
+  };
+}
+
+export function traceOrthogonalEdge(
+  path: Pick<CanvasPath, 'moveTo' | 'lineTo' | 'arcTo'>,
+  geom: OrthogonalEdgeGeometry
+): void {
+  path.moveTo(geom.startX, geom.startY);
+  if (geom.isStraight) {
+    path.lineTo(geom.endX, geom.endY);
+    return;
+  }
+  path.lineTo(geom.cornerX, geom.startY);
+  if (Math.abs(geom.arcStartY - geom.startY) > 0.01) {
+    path.lineTo(geom.cornerX, geom.arcStartY);
+  }
+  if (geom.radius > 0.01) {
+    path.arcTo(geom.cornerX, geom.endY, geom.arcEndX, geom.endY, geom.radius);
+  } else {
+    path.lineTo(geom.cornerX, geom.endY);
+  }
+  if (Math.abs(geom.endX - geom.arcEndX) > 0.01) {
+    path.lineTo(geom.endX, geom.endY);
+  }
+}
+
+export function formatOrthogonalEdgeSvgPath(geom: OrthogonalEdgeGeometry): string {
+  if (geom.isStraight) {
+    return `M ${geom.startX.toFixed(1)} ${geom.startY.toFixed(1)} L ${geom.endX.toFixed(1)} ${geom.endY.toFixed(1)}`;
+  }
+  const parts = [
+    `M ${geom.startX.toFixed(1)} ${geom.startY.toFixed(1)}`,
+    `L ${geom.cornerX.toFixed(1)} ${geom.startY.toFixed(1)}`,
+  ];
+  if (Math.abs(geom.arcStartY - geom.startY) > 0.05) {
+    parts.push(`L ${geom.cornerX.toFixed(1)} ${geom.arcStartY.toFixed(1)}`);
+  }
+  if (geom.radius > 0.05) {
+    parts.push(
+      `A ${geom.radius.toFixed(1)} ${geom.radius.toFixed(1)} 0 0 ${geom.sweep} ${geom.arcEndX.toFixed(1)} ${geom.endY.toFixed(1)}`
+    );
+  } else {
+    parts.push(`L ${geom.cornerX.toFixed(1)} ${geom.endY.toFixed(1)}`);
+  }
+  if (Math.abs(geom.endX - geom.arcEndX) > 0.05) {
+    parts.push(`L ${geom.endX.toFixed(1)} ${geom.endY.toFixed(1)}`);
+  }
+  return parts.join(' ');
 }
 
 const TAPER_KNOTS = [0, 0.07, 0.16, 0.3, 0.5, 0.7, 0.84, 0.93, 1] as const;
@@ -238,6 +356,7 @@ export class ThreeLayerRenderer {
   private readonly overlayCtx: CanvasRenderingContext2D;
 
   private theme: MindmapTheme;
+  private edgeStyle: EdgeStyle;
   private gridPatternCache: {
     key: string;
     pattern: CanvasPattern;
@@ -245,8 +364,9 @@ export class ThreeLayerRenderer {
   } | null = null;
   private gridTileCanvas: HTMLCanvasElement | null = null;
 
-  constructor(container: HTMLElement, theme: MindmapTheme) {
+  constructor(container: HTMLElement, theme: MindmapTheme, edgeStyle: EdgeStyle = 'curve') {
     this.theme = theme;
+    this.edgeStyle = edgeStyle;
 
     this.gridCanvas = this.createLayerCanvas(container, 1);
     this.staticCanvas = this.createLayerCanvas(container, 2);
@@ -268,6 +388,14 @@ export class ThreeLayerRenderer {
   public setTheme(theme: MindmapTheme): void {
     this.theme = theme;
     this.gridPatternCache = null;
+  }
+
+  public setEdgeStyle(edgeStyle: EdgeStyle): void {
+    this.edgeStyle = edgeStyle;
+  }
+
+  public getEdgeStyle(): EdgeStyle {
+    return this.edgeStyle;
   }
 
   public resize(width: number, height: number, dpr: number): void {
@@ -439,6 +567,14 @@ export class ThreeLayerRenderer {
       if (drawnEdges.has(child.id)) return;
       drawnEdges.add(child.id);
       const e = computeEdgeEndpoints(parent, child, this.theme, posOverrides);
+
+      if (this.edgeStyle === 'orthogonal') {
+        const lineWidth =
+          child.depth === 1 ? this.theme.edge.trunkWidth : this.theme.edge.branchWidth;
+        const batch = getBatch(child.branchColor.main, lineWidth);
+        traceOrthogonalEdge(batch.path, computeOrthogonalEdgeGeometry(e));
+        return;
+      }
 
       if (this.theme.edge.taperedTrunk && child.depth === 1) {
         const geom = computeTaperedTrunkGeometry(e, this.theme);
@@ -776,8 +912,12 @@ export class ThreeLayerRenderer {
           const parent = allNodes.get(curr.parentId);
           if (!parent) break;
           const e = computeEdgeEndpoints(parent, curr, this.theme, posOverrides);
-          lineagePath.moveTo(e.startX, e.startY);
-          lineagePath.bezierCurveTo(e.cp1X, e.cp1Y, e.cp2X, e.cp2Y, e.endX, e.endY);
+          if (this.edgeStyle === 'orthogonal') {
+            traceOrthogonalEdge(lineagePath, computeOrthogonalEdgeGeometry(e));
+          } else {
+            lineagePath.moveTo(e.startX, e.startY);
+            lineagePath.bezierCurveTo(e.cp1X, e.cp1Y, e.cp2X, e.cp2Y, e.endX, e.endY);
+          }
           if (curr.style.shape === 'underline') {
             const p = getNodePos(curr, posOverrides);
             lineagePath.moveTo(p.x, p.y + curr.height);
@@ -789,6 +929,7 @@ export class ThreeLayerRenderer {
         ctx.strokeStyle = highlightColor;
         ctx.lineWidth = this.theme.edge.ancestorHighlightWidth;
         ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
         ctx.shadowColor = highlightColor;
         ctx.shadowBlur = 6 / Math.max(0.5, zoom);
         ctx.stroke(lineagePath);
@@ -927,17 +1068,30 @@ export class ThreeLayerRenderer {
         ctx.save();
         ctx.strokeStyle = this.theme.interaction.dropIndicatorStroke;
         ctx.lineWidth = 2 / Math.min(1.2, zoom);
+        ctx.lineJoin = 'round';
         ctx.setLineDash([5 / zoom, 4 / zoom]);
         ctx.beginPath();
-        ctx.moveTo(dt.anchorPoint.x, dt.anchorPoint.y);
-        ctx.bezierCurveTo(
-          dt.anchorPoint.x + dir * ctrl,
-          dt.anchorPoint.y,
-          attachX - dir * ctrl,
-          attachY,
-          attachX,
-          attachY
-        );
+        if (this.edgeStyle === 'orthogonal') {
+          traceOrthogonalEdge(
+            ctx,
+            computeOrthogonalEdgeGeometry({
+              startX: dt.anchorPoint.x,
+              startY: dt.anchorPoint.y,
+              endX: attachX,
+              endY: attachY,
+            })
+          );
+        } else {
+          ctx.moveTo(dt.anchorPoint.x, dt.anchorPoint.y);
+          ctx.bezierCurveTo(
+            dt.anchorPoint.x + dir * ctrl,
+            dt.anchorPoint.y,
+            attachX - dir * ctrl,
+            attachY,
+            attachX,
+            attachY
+          );
+        }
         ctx.stroke();
 
         // Dashed magnetic drop placeholder card

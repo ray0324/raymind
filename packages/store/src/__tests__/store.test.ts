@@ -99,6 +99,17 @@ describe('@mindmap/store', () => {
     expect(getThemeByName('xmind-dark').name).toBe(XMIND_DARK_THEME.name);
   });
 
+  it('Exports orthogonal rounded-second-corner edges to SVG cleanly', () => {
+    const tree = importFromMarkdown('# 根节点\n- 分支1\n  - 叶子1\n  - 叶子2\n- 分支2');
+    const layout = new LayoutEngine(XMIND_CLASSIC_THEME, new TextMeasurer()).computeFullLayout(tree);
+    const svg = exportToSvg(layout, XMIND_CLASSIC_THEME, 48, 'orthogonal');
+
+    expect(svg).toContain('stroke-linejoin="round"');
+    expect(svg).toMatch(/ A \d+\.\d+ \d+\.\d+ 0 0 [01] /);
+    // Orthogonal mode uses stroked paths instead of filled tapered Bezier trunks
+    expect(svg).not.toContain(' Z" fill=');
+  });
+
   it('Clamps SVG pill tag corner radii and measures tag widths accurately across themes', () => {
     const tree = importFromMarkdown('# 根节点 #v1.0 #60fps\n- 分支1 #DesignToken #核心优化');
     for (const theme of [XMIND_CLASSIC_THEME, MINIMAL_ELEGANT_THEME]) {

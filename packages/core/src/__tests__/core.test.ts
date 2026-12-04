@@ -5,8 +5,10 @@ import {
   LayoutEngine,
   SpatialIndex,
   TextMeasurer,
+  computeOrthogonalEdgeGeometry,
   computeTaperedTrunkGeometry,
   cubicBezierEaseOut,
+  formatOrthogonalEdgeSvgPath,
   type MindmapNodeData,
   type MindmapTreeData,
 } from '../index';
@@ -203,5 +205,35 @@ describe('@mindmap/core', () => {
       expect(midThickness).toBeGreaterThan(4.0);
       expect(minThickness).toBeGreaterThan(2.4);
     }
+  });
+
+  it('computeOrthogonalEdgeGeometry generates horizontal lead-out, sharp first turn, and filleted second turn across all quadrants', () => {
+    // Straight horizontal case
+    const flat = computeOrthogonalEdgeGeometry({ startX: 0, startY: 50, endX: 60, endY: 50 });
+    expect(flat.isStraight).toBe(true);
+    expect(formatOrthogonalEdgeSvgPath(flat)).toBe('M 0.0 50.0 L 60.0 50.0');
+
+    // Four quadrants: (dirX, dirY) -> expected SVG arc sweep flag
+    const cases: Array<{ startX: number; startY: number; endX: number; endY: number; sweep: 0 | 1 }> = [
+      { startX: 0, startY: 0, endX: 60, endY: 80, sweep: 0 }, // right & down: ╰──
+      { startX: 0, startY: 0, endX: 60, endY: -80, sweep: 1 }, // right & up: ╭──
+      { startX: 0, startY: 0, endX: -60, endY: 80, sweep: 1 }, // left & down: ──╯
+      { startX: 0, startY: 0, endX: -60, endY: -80, sweep: 0 }, // left & up: ──╮
+    ];
+
+    for (const c of cases) {
+      const g = computeOrthogonalEdgeGeometry(c, 10);
+      expect(g.isStraight).toBe(false);
+      expect(g.radius).toBe(10);
+      expect(g.sweep).toBe(c.sweep);
+      const d = formatOrthogonalEdgeSvgPath(g);
+      // Horizontal lead-out -> vertical segment -> circular arc fillet -> final horizontal segment
+      expect(d).toMatch(/^M .+ L .+ L .+ A 10\.0 10\.0 0 0 [01] .+ L .+$/);
+    }
+
+    // Clamps fillet radius when vertical delta is smaller than requested corner radius
+    const tight = computeOrthogonalEdgeGeometry({ startX: 0, startY: 0, endX: 60, endY: 4 }, 10);
+    expect(tight.radius).toBe(4);
+    expect(tight.arcStartY).toBe(0);
   });
 });

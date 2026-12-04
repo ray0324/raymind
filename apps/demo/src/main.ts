@@ -1,4 +1,9 @@
-import { MindmapEngine, type CanvasDragMode, type LayoutMode } from '@mindmap/core';
+import {
+  MindmapEngine,
+  type CanvasDragMode,
+  type EdgeStyle,
+  type LayoutMode,
+} from '@mindmap/core';
 import {
   MindmapDocument,
   MindmapStorage,
@@ -19,6 +24,7 @@ import { showToast } from './toast';
 
 const DOC_STORAGE_KEY = 'default-feishu-mindmap';
 const THEME_STORAGE_KEY = 'mindmap-studio-theme';
+const EDGE_STYLE_STORAGE_KEY = 'mindmap-studio-edge-style';
 const DRAG_MODE_STORAGE_KEY = 'mindmap-studio-drag-mode';
 
 function applyUiThemeMode(theme: MindmapTheme): void {
@@ -63,6 +69,8 @@ async function bootstrap(): Promise<void> {
 
   const savedDragMode: CanvasDragMode =
     localStorage.getItem(DRAG_MODE_STORAGE_KEY) === 'select' ? 'select' : 'pan';
+  const savedEdgeStyle: EdgeStyle =
+    localStorage.getItem(EDGE_STYLE_STORAGE_KEY) === 'orthogonal' ? 'orthogonal' : 'curve';
 
   const doc = new MindmapDocument(initialTree);
   const engine = new MindmapEngine({
@@ -70,6 +78,7 @@ async function bootstrap(): Promise<void> {
     document: doc,
     theme: initialTheme,
     layoutMode: 'mindmap',
+    edgeStyle: savedEdgeStyle,
     dragMode: savedDragMode,
   });
 
@@ -82,7 +91,9 @@ async function bootstrap(): Promise<void> {
   const btnUndo = document.getElementById('btn-undo') as HTMLButtonElement;
   const btnRedo = document.getElementById('btn-redo') as HTMLButtonElement;
   const selectLayout = document.getElementById('select-layout') as HTMLSelectElement;
+  const selectEdgeStyle = document.getElementById('select-edge-style') as HTMLSelectElement;
   const selectPreset = document.getElementById('select-preset') as HTMLSelectElement;
+  selectEdgeStyle.value = savedEdgeStyle;
   const btnToggleOutline = document.getElementById('btn-toggle-outline')!;
   const btnCloseOutline = document.getElementById('btn-close-outline')!;
   const btnModePan = document.getElementById('btn-mode-pan')!;
@@ -151,6 +162,12 @@ async function bootstrap(): Promise<void> {
   selectLayout.addEventListener('change', () => {
     engine.setLayoutMode(selectLayout.value as LayoutMode);
     engine.fitView(true);
+  });
+
+  selectEdgeStyle.addEventListener('change', () => {
+    const nextStyle = selectEdgeStyle.value as EdgeStyle;
+    engine.setEdgeStyle(nextStyle);
+    localStorage.setItem(EDGE_STYLE_STORAGE_KEY, nextStyle);
   });
 
   selectPreset.addEventListener('change', () => {
@@ -273,7 +290,7 @@ async function bootstrap(): Promise<void> {
     closeMenus();
 
     if (kind === 'svg') {
-      const svg = exportToSvg(engine.getLayout(), engine.getTheme());
+      const svg = exportToSvg(engine.getLayout(), engine.getTheme(), 48, engine.getEdgeStyle());
       downloadTextFile('mindmap.svg', svg, 'image/svg+xml;charset=utf-8');
       showToast('已导出矢量 SVG');
     } else if (kind === 'png') {

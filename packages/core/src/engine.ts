@@ -11,6 +11,7 @@ import type {
   CanvasDragMode,
   DragState,
   DropTarget,
+  EdgeStyle,
   LayoutMode,
   LayoutNode,
   LayoutResult,
@@ -27,6 +28,7 @@ export interface MindmapEngineOptions {
   document: MindmapDocumentAdapter;
   theme?: MindmapTheme;
   layoutMode?: LayoutMode;
+  edgeStyle?: EdgeStyle;
   dragMode?: CanvasDragMode;
 }
 
@@ -44,6 +46,7 @@ export interface MindmapEngineEvents {
   viewportChange: { x: number; y: number; zoom: number; viewportBBox: BBox };
   layoutChange: { layout: LayoutResult };
   themeChange: { theme: MindmapTheme };
+  edgeStyleChange: { style: EdgeStyle };
   dragModeChange: { mode: CanvasDragMode };
   contextMenu: ContextMenuEventPayload;
   interactionChange: { active: boolean };
@@ -101,6 +104,7 @@ export class MindmapEngine {
 
   private doc: MindmapDocumentAdapter;
   private theme: MindmapTheme;
+  private edgeStyle: EdgeStyle;
   private layout: LayoutResult;
 
   // Interaction states
@@ -148,6 +152,7 @@ export class MindmapEngine {
     this.container = options.container;
     this.doc = options.document;
     this.theme = options.theme ?? FEISHU_THEME;
+    this.edgeStyle = options.edgeStyle ?? 'curve';
     this.dragMode = options.dragMode ?? 'pan';
 
     // Ensure container acts as positioned host
@@ -174,7 +179,7 @@ export class MindmapEngine {
     );
     this.spatialIndex = new SpatialIndex();
     this.animator = new Animator();
-    this.renderer = new ThreeLayerRenderer(this.container, this.theme);
+    this.renderer = new ThreeLayerRenderer(this.container, this.theme, this.edgeStyle);
     this.renderer.resize(this.camera.viewportWidth, this.camera.viewportHeight, dpr);
 
     this.editor = new EditorOverlay(this.container, this.theme, {
@@ -293,6 +298,18 @@ export class MindmapEngine {
     if (this.layoutEngine.getMode() === mode) return;
     this.layoutEngine.setMode(mode);
     this.recomputeLayout(true);
+  }
+
+  public getEdgeStyle(): EdgeStyle {
+    return this.edgeStyle;
+  }
+
+  public setEdgeStyle(style: EdgeStyle): void {
+    if (this.edgeStyle === style) return;
+    this.edgeStyle = style;
+    this.renderer.setEdgeStyle(style);
+    this.requestRender({ static: true, overlay: true });
+    this.emit('edgeStyleChange', { style });
   }
 
   public getDragMode(): CanvasDragMode {

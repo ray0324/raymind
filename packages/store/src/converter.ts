@@ -1,7 +1,10 @@
 import {
   computeEdgeEndpoints,
+  computeOrthogonalEdgeGeometry,
   computeTaperedTrunkGeometry,
+  formatOrthogonalEdgeSvgPath,
   TextMeasurer,
+  type EdgeStyle,
   type LayoutResult,
   type MindmapNodeData,
   type MindmapTreeData,
@@ -179,7 +182,12 @@ export function importFromMarkdown(markdown: string): MindmapTreeData {
 
 // ==================== High-Fidelity Lossless SVG Exporter ====================
 
-export function exportToSvg(layout: LayoutResult, theme: MindmapTheme, padding = 48): string {
+export function exportToSvg(
+  layout: LayoutResult,
+  theme: MindmapTheme,
+  padding = 48,
+  edgeStyle: EdgeStyle = 'curve'
+): string {
   const bbox = layout.contentBBox;
   const width = Math.ceil(Math.max(240, bbox.maxX - bbox.minX + padding * 2));
   const height = Math.ceil(Math.max(140, bbox.maxY - bbox.minY + padding * 2));
@@ -190,12 +198,18 @@ export function exportToSvg(layout: LayoutResult, theme: MindmapTheme, padding =
   const nodeParts: string[] = [];
 
   for (const node of layout.nodes.values()) {
-    // Incoming cubic Bezier curve (or tapered XMind trunk)
+    // Incoming edge (Bezier curve, tapered trunk, or orthogonal rounded-corner line)
     if (node.parentId) {
       const parent = layout.nodes.get(node.parentId);
       if (parent) {
         const e = computeEdgeEndpoints(parent, node, theme, null);
-        if (theme.edge.taperedTrunk && node.depth === 1) {
+        if (edgeStyle === 'orthogonal') {
+          const sw = node.depth === 1 ? theme.edge.trunkWidth : theme.edge.branchWidth;
+          const d = formatOrthogonalEdgeSvgPath(computeOrthogonalEdgeGeometry(e));
+          edgeParts.push(
+            `<path d="${d}" fill="none" stroke="${node.branchColor.main}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`
+          );
+        } else if (theme.edge.taperedTrunk && node.depth === 1) {
           const geom = computeTaperedTrunkGeometry(e, theme);
           const cmds = [
             `M ${geom.start.x.toFixed(1)} ${geom.start.y.toFixed(1)}`,
