@@ -78,26 +78,30 @@ describe('@mindmap/store', () => {
     expect(exported).toContain('  - 三层画布');
   });
 
-  it('Exports valid lossless vector SVG directly from LayoutResult across themes', () => {
+  it('Exports valid lossless vector SVG directly from LayoutResult across themes and edge profiles', () => {
     const tree = importFromMarkdown('# 根节点\n- 分支1\n  - 叶子节点\n- 分支2');
     const classicLayout = new LayoutEngine(CLASSIC_THEME, new TextMeasurer()).computeFullLayout(tree);
-    const classicSvg = exportToSvg(classicLayout, CLASSIC_THEME);
+    const classicUniformSvg = exportToSvg(classicLayout, CLASSIC_THEME, 48, 'curve', 'uniform');
+    const classicTaperedSvg = exportToSvg(classicLayout, CLASSIC_THEME, 48, 'curve', 'tapered');
 
-    expect(classicSvg).toContain('<svg ');
-    expect(classicSvg).toContain('根节点');
-    expect(classicSvg).toContain('叶子节点');
-    expect(classicSvg).toContain('<path d="M ');
-    expect(classicSvg).toContain('</svg>');
+    expect(classicUniformSvg).toContain('<svg ');
+    expect(classicUniformSvg).toContain('根节点');
+    expect(classicUniformSvg).toContain('叶子节点');
+    expect(classicUniformSvg).toContain('<path d="M ');
+    expect(classicUniformSvg).not.toContain(' Z" fill=');
+    expect(classicUniformSvg).toContain('</svg>');
 
-    // XMind Classic theme (tapered trunk + solid branch fill) & Dark theme
+    // Tapered profile works globally across every theme (including CLASSIC_THEME!)
+    expect(classicTaperedSvg).toContain(' Z" fill=');
+
+    // XMind Classic theme & Minimal Elegant theme both support uniform & tapered profiles
     const xmindLayout = new LayoutEngine(XMIND_CLASSIC_THEME, new TextMeasurer()).computeFullLayout(tree);
-    const xmindSvg = exportToSvg(xmindLayout, XMIND_CLASSIC_THEME);
-    expect(xmindSvg).toContain(XMIND_CLASSIC_THEME.branchPalette[0].main);
-    expect(xmindSvg).toContain(' Z" fill=');
+    const xmindTaperedSvg = exportToSvg(xmindLayout, XMIND_CLASSIC_THEME, 48, 'curve', 'tapered');
+    expect(xmindTaperedSvg).toContain(XMIND_CLASSIC_THEME.branchPalette[0].main);
+    expect(xmindTaperedSvg).toContain(' Z" fill=');
 
-    // Minimal Elegant theme (tapered trunk + underline leaves)
     const minimalLayout = new LayoutEngine(MINIMAL_ELEGANT_THEME, new TextMeasurer()).computeFullLayout(tree);
-    const minimalSvg = exportToSvg(minimalLayout, MINIMAL_ELEGANT_THEME);
+    const minimalSvg = exportToSvg(minimalLayout, MINIMAL_ELEGANT_THEME, 48, 'curve', 'tapered');
     expect(minimalSvg).toContain(' Z" fill=');
     expect(minimalSvg).toContain('<line ');
     expect(getThemeByName('minimal-elegant').name).toBe(MINIMAL_ELEGANT_THEME.name);
@@ -105,15 +109,19 @@ describe('@mindmap/store', () => {
     expect(getThemeByName('xmind-dark').name).toBe(XMIND_DARK_THEME.name);
   });
 
-  it('Exports orthogonal rounded-second-corner edges to SVG cleanly', () => {
+  it('Exports orthogonal edges to SVG cleanly in both uniform and tapered primary trunk profiles', () => {
     const tree = importFromMarkdown('# 根节点\n- 分支1\n  - 叶子1\n  - 叶子2\n- 分支2');
     const layout = new LayoutEngine(XMIND_CLASSIC_THEME, new TextMeasurer()).computeFullLayout(tree);
-    const svg = exportToSvg(layout, XMIND_CLASSIC_THEME, 48, 'orthogonal');
 
-    expect(svg).toContain('stroke-linejoin="round"');
-    expect(svg).toMatch(/ A \d+\.\d+ \d+\.\d+ 0 0 [01] /);
-    // Orthogonal mode uses stroked paths instead of filled tapered Bezier trunks
-    expect(svg).not.toContain(' Z" fill=');
+    const uniformSvg = exportToSvg(layout, XMIND_CLASSIC_THEME, 48, 'orthogonal', 'uniform');
+    expect(uniformSvg).toContain('stroke-linejoin="round"');
+    expect(uniformSvg).toMatch(/ A \d+\.\d+ \d+\.\d+ 0 0 [01] /);
+    expect(uniformSvg).not.toContain(' Z" fill=');
+
+    // Orthogonal + tapered: primary trunks become filled tapered ribbons while depth>=2 remain stroked orthogonal lines
+    const taperedSvg = exportToSvg(layout, XMIND_CLASSIC_THEME, 48, 'orthogonal', 'tapered');
+    expect(taperedSvg).toContain(' Z" fill=');
+    expect(taperedSvg).toContain('stroke-linejoin="round"');
   });
 
   it('Clamps SVG pill tag corner radii and measures tag widths accurately across themes', () => {
@@ -314,6 +322,7 @@ describe('@mindmap/store', () => {
       theme: 'minimal-elegant',
       layoutMode: 'right',
       edgeStyle: 'orthogonal',
+      edgeProfile: 'tapered',
     });
 
     const parsedObj = JSON.parse(serialized);
@@ -324,6 +333,7 @@ describe('@mindmap/store', () => {
     expect(imported.tree.nodes[imported.tree.rootId].text).toBe('双端文档');
     expect(imported.meta?.theme).toBe('minimal-elegant');
     expect(imported.meta?.edgeStyle).toBe('orthogonal');
+    expect(imported.meta?.edgeProfile).toBe('tapered');
 
     // Legacy raw tree JSON still loads cleanly via both importDocumentEnvelope and importFromJson
     const legacyJson = exportToJson(tree);

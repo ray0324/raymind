@@ -14,6 +14,13 @@ async function main(): Promise<void> {
     doc: workbench.doc,
     workbench,
   };
+
+  const hot = (import.meta as ImportMeta & { hot?: { dispose(cb: () => void): void } }).hot;
+  if (hot) {
+    hot.dispose(() => {
+      workbench.destroy();
+    });
+  }
 }
 
 void main();

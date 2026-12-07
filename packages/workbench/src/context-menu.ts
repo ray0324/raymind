@@ -343,4 +343,12 @@ export class ContextMenuController {
       this.close();
     }
   };
+
+  public destroy(): void {
+    window.removeEventListener('pointerdown', this.handleOutsidePointerDown);
+    window.removeEventListener('wheel', this.handleWheelDismiss);
+    window.removeEventListener('resize', this.handleDismiss);
+    window.removeEventListener('keydown', this.handleKeyDown);
+    this.menuEl.remove();
+  }
 }

@@ -12,18 +12,30 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
       <div class="toolbar-divider"></div>
 
       <div class="toolbar-group">
-        <select class="tb-select" id="select-theme" title="切换视觉主题">
-          <option value="classic-light">主题：经典</option>
-          <option value="minimal-elegant">主题：流光</option>
-          <option value="xmind-classic">主题：彩虹</option>
-          <option value="xmind-dark">主题：暗夜</option>
-        </select>
-        <select class="tb-select" id="select-preset" title="数据集与万级性能压测">
-          <option value="sample">架构演示</option>
-          <option value="500">压测：500 节点</option>
-          <option value="3000">压测：3,000 节点</option>
-          <option value="10000">压测：10,000 节点</option>
-        </select>
+        <div class="dropdown">
+          <button class="tb-select-btn" id="btn-theme-menu" type="button" title="切换视觉主题">
+            <span id="theme-label">主题：经典</span>
+            <span class="tb-caret">▾</span>
+          </button>
+          <div class="dropdown-menu align-left" id="theme-menu">
+            <button type="button" data-theme="classic-light">主题：经典</button>
+            <button type="button" data-theme="minimal-elegant">主题：流光</button>
+            <button type="button" data-theme="xmind-classic">主题：彩虹</button>
+            <button type="button" data-theme="xmind-dark">主题：暗夜</button>
+          </div>
+        </div>
+        <div class="dropdown">
+          <button class="tb-select-btn" id="btn-preset-menu" type="button" title="数据集与万级性能压测">
+            <span id="preset-label">架构演示</span>
+            <span class="tb-caret">▾</span>
+          </button>
+          <div class="dropdown-menu align-left" id="preset-menu">
+            <button type="button" class="active" data-preset="sample">架构演示</button>
+            <button type="button" data-preset="500">压测：500 节点</button>
+            <button type="button" data-preset="3000">压测：3,000 节点</button>
+            <button type="button" data-preset="10000">压测：10,000 节点</button>
+          </div>
+        </div>
       </div>
 
       <div class="toolbar-divider"></div>
@@ -194,6 +206,36 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
                 <path d="M8 14H16" />
                 <path d="M16 14C25 14 29 5 40 5" />
                 <path d="M16 14C25 14 29 23 40 23" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="structure-section">
+          <div class="structure-section-title">主干线型</div>
+          <div class="branch-line-grid">
+            <button
+              class="branch-line-btn active"
+              type="button"
+              data-edge-profile="uniform"
+              title="均匀粗细"
+              aria-label="均匀粗细"
+              aria-pressed="true"
+            >
+              <svg width="48" height="28" viewBox="0 0 48 28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+                <path d="M9 14H39" />
+              </svg>
+            </button>
+            <button
+              class="branch-line-btn"
+              type="button"
+              data-edge-profile="tapered"
+              title="一级渐细（从起点到终点均匀变细）"
+              aria-label="一级渐细"
+              aria-pressed="false"
+            >
+              <svg width="48" height="28" viewBox="0 0 48 28" fill="currentColor" stroke="none">
+                <path d="M10 10.6L39 13A1 1 0 0 1 39 15L10 17.4A3.4 3.4 0 0 1 10 10.6Z" />
               </svg>
             </button>
           </div>

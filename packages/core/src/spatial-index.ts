@@ -6,7 +6,7 @@ interface SpatialItem extends BBox {
   node: LayoutNode;
 }
 
-const TOGGLE_HIT_PAD = 6;
+const TOGGLE_HIT_PAD = 3;
 
 /**
  * R-Tree spatial index powered by rbush.
@@ -92,7 +92,11 @@ export class SpatialIndex {
     return best;
   }
 
-  public hitTestCollapseToggle(wx: number, wy: number): LayoutNode | null {
+  public hitTestCollapseToggle(
+    wx: number,
+    wy: number,
+    filter?: (node: LayoutNode) => boolean
+  ): LayoutNode | null {
     const hits = this.tree.search({
       minX: wx - TOGGLE_HIT_PAD,
       minY: wy - TOGGLE_HIT_PAD,
@@ -103,6 +107,7 @@ export class SpatialIndex {
       const n = hits[i].node;
       const r = n.collapseToggleRect;
       if (!r) continue;
+      if (filter && !filter(n)) continue;
       if (
         wx >= r.x - TOGGLE_HIT_PAD &&
         wx <= r.x + r.width + TOGGLE_HIT_PAD &&

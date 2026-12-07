@@ -79,8 +79,6 @@ export interface MindmapTheme {
     readonly underlineWidth: number;
     readonly controlRatio: number;
     readonly ancestorHighlightWidth: number;
-    /** Organic XMind-style tapered Bezier trunk from root to primary branches */
-    readonly taperedTrunk?: boolean;
   };
   readonly layout: {
     readonly levelGapRoot: number;
@@ -230,7 +228,6 @@ export const CLASSIC_THEME: MindmapTheme = {
     underlineWidth: 2,
     controlRatio: 0.48,
     ancestorHighlightWidth: 3.5,
-    taperedTrunk: false,
   },
   layout: {
     levelGapRoot: 64,
@@ -351,7 +348,6 @@ export const XMIND_CLASSIC_THEME: MindmapTheme = {
     underlineWidth: 2,
     controlRatio: 0.52,
     ancestorHighlightWidth: 4,
-    taperedTrunk: true,
   },
   layout: {
     levelGapRoot: 74,
@@ -472,7 +468,6 @@ export const XMIND_DARK_THEME: MindmapTheme = {
     underlineWidth: 2,
     controlRatio: 0.5,
     ancestorHighlightWidth: 3.8,
-    taperedTrunk: true,
   },
   layout: {
     levelGapRoot: 70,
@@ -594,7 +589,6 @@ export const MINIMAL_ELEGANT_THEME: MindmapTheme = {
     underlineWidth: 1.75,
     controlRatio: 0.54,
     ancestorHighlightWidth: 3.2,
-    taperedTrunk: true,
   },
   layout: {
     levelGapRoot: 72,

@@ -8,6 +8,7 @@
   right: 0;
   height: 36px;
   z-index: 38;
+  cursor: default;
   -webkit-app-region: drag;
 }
 

@@ -65,7 +65,7 @@
 - 必须保持 `compositionstart` / `compositionend` 组合态锁，确保中文输入法选词按 `Enter` / `Escape` / `Backspace` 不会误触发节点提交或删除。
 
 ### 3.3 画布与 SVG 导出 1:1 视觉一致
-- 曲线连线（`computeEdgeEndpoints`）、渐变粗细主干（`computeTaperedTrunkGeometry`）与直线倒角（`computeOrthogonalEdgeGeometry` / `formatOrthogonalEdgeSvgPath`）是 `@mindmap/core` 与 `@mindmap/store/src/converter.ts` 共享的几何源。
+- 曲线连线（`computeEdgeEndpoints`）、直线倒角（`computeOrthogonalEdgeGeometry` / `formatOrthogonalEdgeSvgPath`）以及跨主题全局一级主干线型（`EdgeProfile`: `'uniform' | 'tapered'`，对应 `computeTaperedTrunkGeometry` 与 `computeTaperedOrthogonalTrunkGeometry`）是 `@mindmap/core` 与 `@mindmap/store/src/converter.ts` 共享的几何源。
 - 修改连线样式、节点形态、标签圆角或主题 Token 时，必须同步核对 `exportToSvg()` 并在 `packages/core/src/__tests__/core.test.ts` 与 `packages/store/src/__tests__/store.test.ts` 中保持测试覆盖。
 
 ### 3.4 交互模式与 UI 布局约定

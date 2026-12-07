@@ -13,9 +13,11 @@ import {
   SpatialIndex,
   TextMeasurer,
   computeOrthogonalEdgeGeometry,
+  computeTaperedOrthogonalTrunkGeometry,
   computeTaperedTrunkGeometry,
   cubicBezierEaseOut,
   formatOrthogonalEdgeSvgPath,
+  formatTaperedOrthogonalTrunkSvgPath,
   type MindmapNodeData,
   type MindmapTreeData,
 } from '../index';
@@ -242,6 +244,47 @@ describe('@mindmap/core', () => {
     const tight = computeOrthogonalEdgeGeometry({ startX: 0, startY: 0, endX: 60, endY: 4 }, 10);
     expect(tight.radius).toBe(4);
     expect(tight.arcStartY).toBe(0);
+  });
+
+  it('computeTaperedOrthogonalTrunkGeometry uniformly tapers primary orthogonal trunks across all quadrants and tight deltas', () => {
+    // 1. Straight horizontal trapezoid
+    const straightOrtho = computeOrthogonalEdgeGeometry({ startX: 0, startY: 50, endX: 70, endY: 50 });
+    const straightTaper = computeTaperedOrthogonalTrunkGeometry(straightOrtho, XMIND_CLASSIC_THEME);
+    expect(straightTaper.points.length).toBe(4);
+    const startSpan = Math.abs(straightTaper.points[0].y - straightTaper.points[3].y);
+    const endSpan = Math.abs(straightTaper.points[1].y - straightTaper.points[2].y);
+    expect(startSpan).toBeGreaterThan(endSpan * 2);
+
+    // 2. Four quadrants + steep + tight vertical deltas (dy=4, dy=2)
+    const cases = [
+      { startX: 0, startY: 0, endX: 72, endY: 200 },
+      { startX: 0, startY: 0, endX: 72, endY: -200 },
+      { startX: 0, startY: 0, endX: -72, endY: 200 },
+      { startX: 0, startY: 0, endX: -72, endY: -200 },
+      { startX: 0, startY: 0, endX: 72, endY: 4 },
+      { startX: 0, startY: 0, endX: 72, endY: 2 },
+    ];
+
+    for (const c of cases) {
+      const ortho = computeOrthogonalEdgeGeometry(c, 10);
+      const ribbon = computeTaperedOrthogonalTrunkGeometry(ortho, XMIND_CLASSIC_THEME);
+      expect(ribbon.points.length).toBeGreaterThanOrEqual(6);
+
+      // First and last vertices sit at startX with thick startSpan; midpoint sits at endX with slender endSpan
+      const atStart = ribbon.points.filter((p) => Math.abs(p.x - c.startX) < 0.01);
+      const atEnd = ribbon.points.filter((p) => Math.abs(p.x - c.endX) < 0.01);
+      expect(atStart.length).toBe(2);
+      expect(atEnd.length).toBe(2);
+      const thickStart = Math.abs(atStart[0].y - atStart[1].y);
+      const thinEnd = Math.abs(atEnd[0].y - atEnd[1].y);
+      expect(thickStart).toBeGreaterThan(7.0);
+      expect(thinEnd).toBeGreaterThan(2.4);
+      expect(thickStart).toBeGreaterThan(thinEnd * 2);
+
+      // Valid closed SVG path
+      const svgD = formatTaperedOrthogonalTrunkSvgPath(ribbon);
+      expect(svgD).toMatch(/^M .+ Z$/);
+    }
   });
 
   it('Shared DotGridLayer & resolveCanvasDotGrid work consistently across all themes', () => {

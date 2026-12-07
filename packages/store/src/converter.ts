@@ -1,9 +1,13 @@
 import {
   computeEdgeEndpoints,
   computeOrthogonalEdgeGeometry,
+  computeTaperedOrthogonalTrunkGeometry,
   computeTaperedTrunkGeometry,
   formatOrthogonalEdgeSvgPath,
+  formatTaperedOrthogonalTrunkSvgPath,
+  formatTaperedTrunkSvgPath,
   TextMeasurer,
+  type EdgeProfile,
   type EdgeStyle,
   type LayoutResult,
   type MindmapNodeData,
@@ -205,7 +209,8 @@ export function exportToSvg(
   layout: LayoutResult,
   theme: MindmapTheme,
   padding = 48,
-  edgeStyle: EdgeStyle = 'curve'
+  edgeStyle: EdgeStyle = 'curve',
+  edgeProfile: EdgeProfile = 'uniform'
 ): string {
   const bbox = layout.contentBBox;
   const width = Math.ceil(Math.max(240, bbox.maxX - bbox.minX + padding * 2));
@@ -217,33 +222,28 @@ export function exportToSvg(
   const nodeParts: string[] = [];
 
   for (const node of layout.nodes.values()) {
-    // Incoming edge (Bezier curve, tapered trunk, or orthogonal rounded-corner line)
+    // Incoming edge (curve or orthogonal × uniform stroke or tapered primary trunk)
     if (node.parentId) {
       const parent = layout.nodes.get(node.parentId);
       if (parent) {
         const e = computeEdgeEndpoints(parent, node, theme, null);
         if (edgeStyle === 'orthogonal') {
-          const sw = node.depth === 1 ? theme.edge.trunkWidth : theme.edge.branchWidth;
-          const d = formatOrthogonalEdgeSvgPath(computeOrthogonalEdgeGeometry(e));
-          edgeParts.push(
-            `<path d="${d}" fill="none" stroke="${node.branchColor.main}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`
-          );
-        } else if (theme.edge.taperedTrunk && node.depth === 1) {
-          const geom = computeTaperedTrunkGeometry(e, theme);
-          const cmds = [
-            `M ${geom.start.x.toFixed(1)} ${geom.start.y.toFixed(1)}`,
-            ...geom.forwardSegments.map(
-              (s) =>
-                `C ${s.cp1X.toFixed(1)} ${s.cp1Y.toFixed(1)}, ${s.cp2X.toFixed(1)} ${s.cp2Y.toFixed(1)}, ${s.x.toFixed(1)} ${s.y.toFixed(1)}`
-            ),
-            `L ${geom.endCap.x.toFixed(1)} ${geom.endCap.y.toFixed(1)}`,
-            ...geom.backwardSegments.map(
-              (s) =>
-                `C ${s.cp1X.toFixed(1)} ${s.cp1Y.toFixed(1)}, ${s.cp2X.toFixed(1)} ${s.cp2Y.toFixed(1)}, ${s.x.toFixed(1)} ${s.y.toFixed(1)}`
-            ),
-            'Z',
-          ];
-          edgeParts.push(`<path d="${cmds.join(' ')}" fill="${node.branchColor.main}"/>`);
+          const ortho = computeOrthogonalEdgeGeometry(e);
+          if (node.depth === 1 && edgeProfile === 'tapered') {
+            const d = formatTaperedOrthogonalTrunkSvgPath(
+              computeTaperedOrthogonalTrunkGeometry(ortho, theme)
+            );
+            edgeParts.push(`<path d="${d}" fill="${node.branchColor.main}"/>`);
+          } else {
+            const sw = node.depth === 1 ? theme.edge.trunkWidth : theme.edge.branchWidth;
+            const d = formatOrthogonalEdgeSvgPath(ortho);
+            edgeParts.push(
+              `<path d="${d}" fill="none" stroke="${node.branchColor.main}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`
+            );
+          }
+        } else if (node.depth === 1 && edgeProfile === 'tapered') {
+          const d = formatTaperedTrunkSvgPath(computeTaperedTrunkGeometry(e, theme));
+          edgeParts.push(`<path d="${d}" fill="${node.branchColor.main}"/>`);
         } else {
           const sw = node.depth === 1 ? theme.edge.trunkWidth : theme.edge.branchWidth;
           edgeParts.push(
@@ -790,6 +790,7 @@ export interface MindmapFileMeta {
   theme?: string;
   layoutMode?: 'mindmap' | 'right';
   edgeStyle?: EdgeStyle;
+  edgeProfile?: EdgeProfile;
   updatedAt?: number;
 }
 

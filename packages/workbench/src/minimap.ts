@@ -159,4 +159,10 @@ export class MinimapController {
   private handlePointerUp = (): void => {
     this.dragging = false;
   };
+
+  public destroy(): void {
+    this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    window.removeEventListener('pointermove', this.handlePointerMove);
+    window.removeEventListener('pointerup', this.handlePointerUp);
+  }
 }

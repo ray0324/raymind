@@ -1,6 +1,7 @@
 import {
   MindmapEngine,
   type CanvasDragMode,
+  type EdgeProfile,
   type EdgeStyle,
   type LayoutMode,
 } from '@mindmap/core';
@@ -40,6 +41,7 @@ export interface WorkbenchHandle {
   setTheme(themeName: string): void;
   setLayoutMode(mode: LayoutMode): void;
   setEdgeStyle(style: EdgeStyle): void;
+  setEdgeProfile(profile: EdgeProfile): void;
   setShowGrid(visible: boolean): void;
   toggleGrid(): boolean;
   toggleOutline(force?: boolean): void;
@@ -58,6 +60,7 @@ export interface WorkbenchHandle {
 const DEFAULT_DOC_STORAGE_KEY = 'default-mindmap';
 const THEME_PREF_KEY = 'mindmap-studio-theme';
 const EDGE_STYLE_PREF_KEY = 'mindmap-studio-edge-style';
+const EDGE_PROFILE_PREF_KEY = 'mindmap-studio-edge-profile';
 const SHOW_GRID_PREF_KEY = 'mindmap-studio-show-grid';
 
 const STRUCTURE_TRIGGER_SVGS: Record<LayoutMode, string> = {
@@ -126,8 +129,18 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const minimapCanvas = q<HTMLCanvasElement>('#minimap-canvas');
   const outlinePanel = q<HTMLElement>('#outline-panel');
   const outlineBody = q<HTMLElement>('#outline-body');
-  const selectTheme = q<HTMLSelectElement>('#select-theme');
-  const selectPreset = q<HTMLSelectElement>('#select-preset');
+  const btnThemeMenu = q<HTMLButtonElement>('#btn-theme-menu');
+  const themeLabelEl = q<HTMLElement>('#theme-label');
+  const themeMenu = q<HTMLElement>('#theme-menu');
+  const themeOptionBtns = Array.from(
+    themeMenu.querySelectorAll<HTMLButtonElement>('button[data-theme]')
+  );
+  const btnPresetMenu = q<HTMLButtonElement>('#btn-preset-menu');
+  const presetLabelEl = q<HTMLElement>('#preset-label');
+  const presetMenu = q<HTMLElement>('#preset-menu');
+  const presetOptionBtns = Array.from(
+    presetMenu.querySelectorAll<HTMLButtonElement>('button[data-preset]')
+  );
   const saveStatusEl = q<HTMLElement>('#save-status');
   const leftToolDock = q<HTMLElement>('#left-tool-dock');
   const btnUndo = q<HTMLButtonElement>('#btn-undo');
@@ -141,6 +154,9 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   );
   const edgeStyleOptionBtns = Array.from(
     structurePopover.querySelectorAll<HTMLButtonElement>('button[data-edge-style]')
+  );
+  const edgeProfileOptionBtns = Array.from(
+    structurePopover.querySelectorAll<HTMLButtonElement>('button[data-edge-profile]')
   );
   const btnToggleOutline = q<HTMLElement>('#btn-toggle-outline');
   const btnCloseOutline = q<HTMLElement>('#btn-close-outline');
@@ -163,13 +179,21 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const hudRenderMs = q<HTMLElement>('#hud-render-ms');
   const hudLayoutMs = q<HTMLElement>('#hud-layout-ms');
 
-  selectTheme.value = initialTheme.name;
+  const syncThemeUI = (theme: MindmapTheme) => {
+    themeLabelEl.textContent = `主题：${theme.label}`;
+    for (const btn of themeOptionBtns) {
+      btn.classList.toggle('active', btn.dataset.theme === theme.name);
+    }
+  };
+  syncThemeUI(initialTheme);
 
   const saved = await host.loadDocument(docStorageKey);
   const initialTree = saved?.tree ?? createArchitectureSample();
 
   const savedEdgeStyle: EdgeStyle =
     host.getPreference(EDGE_STYLE_PREF_KEY) === 'orthogonal' ? 'orthogonal' : 'curve';
+  const savedEdgeProfile: EdgeProfile =
+    host.getPreference(EDGE_PROFILE_PREF_KEY) === 'tapered' ? 'tapered' : 'uniform';
   const savedShowGrid = host.getPreference(SHOW_GRID_PREF_KEY) !== 'false';
 
   const doc = new MindmapDocument(initialTree);
@@ -179,6 +203,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     theme: initialTheme,
     layoutMode: 'mindmap',
     edgeStyle: savedEdgeStyle,
+    edgeProfile: savedEdgeProfile,
     showGrid: savedShowGrid,
     dragMode: 'select',
     clipboard: host.clipboard,
@@ -201,6 +226,14 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     }
   };
 
+  const syncEdgeProfileUI = (profile: EdgeProfile) => {
+    for (const btn of edgeProfileOptionBtns) {
+      const active = btn.dataset.edgeProfile === profile;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+  };
+
   const syncGridButtonUI = (visible: boolean) => {
     btnToggleGrid.classList.toggle('active', visible);
     btnToggleGrid.setAttribute('aria-pressed', String(visible));
@@ -209,9 +242,10 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
 
   syncStructureUI(engine.getLayoutMode());
   syncEdgeStyleUI(engine.getEdgeStyle());
+  syncEdgeProfileUI(engine.getEdgeProfile());
   syncGridButtonUI(engine.getShowGrid());
 
-  new MinimapController(minimapCanvas, engine);
+  const minimap = new MinimapController(minimapCanvas, engine);
   const outline = new OutlineViewController(outlinePanel, outlineBody, doc, engine);
   const nodePopover = new NodePopoverController(engine, doc);
 
@@ -277,7 +311,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   // Shared imperative controllers (also exposed on WorkbenchHandle for desktop native menu bar!)
   const setTheme = (themeName: string) => {
     const nextTheme = getThemeByName(themeName);
-    selectTheme.value = nextTheme.name;
+    syncThemeUI(nextTheme);
     applyUiThemeMode(nextTheme);
     engine.setTheme(nextTheme);
     host.setPreference(THEME_PREF_KEY, nextTheme.name);
@@ -293,6 +327,12 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     syncEdgeStyleUI(style);
     engine.setEdgeStyle(style);
     host.setPreference(EDGE_STYLE_PREF_KEY, style);
+  };
+
+  const setEdgeProfile = (profile: EdgeProfile) => {
+    syncEdgeProfileUI(profile);
+    engine.setEdgeProfile(profile);
+    host.setPreference(EDGE_PROFILE_PREF_KEY, profile);
   };
 
   const setShowGrid = (visible: boolean) => {
@@ -343,6 +383,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
         if (meta?.theme) setTheme(meta.theme);
         if (meta?.layoutMode) setLayoutMode(meta.layoutMode);
         if (meta?.edgeStyle) setEdgeStyle(meta.edgeStyle);
+        if (meta?.edgeProfile) setEdgeProfile(meta.edgeProfile);
         if (file.path && host.capabilities.supportsNativeFileSave) {
           currentFilePath = file.path;
           saveStatusEl.textContent = '已打开本地文件';
@@ -411,6 +452,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
       theme: engine.getTheme().name,
       layoutMode: engine.getLayoutMode(),
       edgeStyle: engine.getEdgeStyle(),
+      edgeProfile: engine.getEdgeProfile(),
     });
 
     if (host.saveTextAtPath) {
@@ -457,7 +499,13 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
 
     try {
       if (format === 'svg') {
-        const svg = exportToSvg(engine.getLayout(), engine.getTheme(), 48, engine.getEdgeStyle());
+        const svg = exportToSvg(
+          engine.getLayout(),
+          engine.getTheme(),
+          48,
+          engine.getEdgeStyle(),
+          engine.getEdgeProfile()
+        );
         const ok = await host.saveTextFile(`${rootTitle}.svg`, svg, 'image/svg+xml;charset=utf-8', [
           { name: 'SVG Image', extensions: ['svg'] },
         ]);
@@ -480,6 +528,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
           theme: engine.getTheme().name,
           layoutMode: engine.getLayoutMode(),
           edgeStyle: engine.getEdgeStyle(),
+          edgeProfile: engine.getEdgeProfile(),
         });
         const ok = await host.saveTextFile(
           `${rootTitle}.mindmap.json`,
@@ -514,7 +563,6 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     syncGridButtonUI(visible);
     host.setPreference(SHOW_GRID_PREF_KEY, String(visible));
   });
-  selectTheme.addEventListener('change', () => setTheme(selectTheme.value));
 
   for (const btn of layoutOptionBtns) {
     btn.addEventListener('click', () => {
@@ -530,21 +578,18 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     });
   }
 
-  selectPreset.addEventListener('change', () => {
-    const val = selectPreset.value;
-    if (val === 'sample') {
-      doc.replaceTree(createArchitectureSample(), true);
-    } else {
-      doc.replaceTree(generateStressTree(Number(val)), true);
-    }
-    syncHistoryButtons();
-  });
+  for (const btn of edgeProfileOptionBtns) {
+    btn.addEventListener('click', () => {
+      const profile = btn.dataset.edgeProfile as EdgeProfile | undefined;
+      if (profile) setEdgeProfile(profile);
+    });
+  }
 
   btnToggleOutline.addEventListener('click', () => toggleOutline());
   btnCloseOutline.addEventListener('click', () => toggleOutline(false));
 
   // Right-click context menu (auto-suppresses floating bubble while menu is open)
-  new ContextMenuController(engine, doc, {
+  const contextMenu = new ContextMenuController(engine, doc, {
     onToggleOutline: () => toggleOutline(),
     onOpenPopoverPanel: (panel) => nodePopover.openSubPanel(panel),
     onVisibilityChange: (open) => nodePopover.setSuppressed(open),
@@ -581,10 +626,64 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   };
 
   const closeMenus = () => {
+    themeMenu.classList.remove('open');
+    btnThemeMenu.classList.remove('open');
+    presetMenu.classList.remove('open');
+    btnPresetMenu.classList.remove('open');
     importMenu.classList.remove('open');
     exportMenu.classList.remove('open');
     setStructurePopoverOpen(false);
   };
+
+  btnThemeMenu.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = !themeMenu.classList.contains('open');
+    closeMenus();
+    if (open) {
+      themeMenu.classList.add('open');
+      btnThemeMenu.classList.add('open');
+    }
+    btnThemeMenu.blur();
+  });
+
+  themeMenu.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-theme]');
+    if (!btn || !btn.dataset.theme) return;
+    e.stopPropagation();
+    setTheme(btn.dataset.theme);
+    closeMenus();
+    engine.container.focus({ preventScroll: true });
+  });
+
+  btnPresetMenu.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = !presetMenu.classList.contains('open');
+    closeMenus();
+    if (open) {
+      presetMenu.classList.add('open');
+      btnPresetMenu.classList.add('open');
+    }
+    btnPresetMenu.blur();
+  });
+
+  presetMenu.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-preset]');
+    if (!btn || !btn.dataset.preset) return;
+    e.stopPropagation();
+    const val = btn.dataset.preset;
+    presetLabelEl.textContent = btn.textContent?.trim() || '架构演示';
+    for (const item of presetOptionBtns) {
+      item.classList.toggle('active', item === btn);
+    }
+    if (val === 'sample') {
+      doc.replaceTree(createArchitectureSample(), true);
+    } else {
+      doc.replaceTree(generateStressTree(Number(val)), true);
+    }
+    syncHistoryButtons();
+    closeMenus();
+    engine.container.focus({ preventScroll: true });
+  });
 
   btnStructureMenu.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -614,16 +713,28 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
 
   const handleWindowClick = () => closeMenus();
   const handleWindowPointerDown = (e: PointerEvent) => {
-    if (
-      structurePopover.classList.contains('open') &&
-      !leftToolDock.contains(e.target as Node)
-    ) {
+    const target = e.target as Node;
+    if (structurePopover.classList.contains('open') && !leftToolDock.contains(target)) {
       setStructurePopoverOpen(false);
+    }
+    if (
+      (themeMenu.classList.contains('open') ||
+        presetMenu.classList.contains('open') ||
+        importMenu.classList.contains('open') ||
+        exportMenu.classList.contains('open')) &&
+      !(e.target as HTMLElement | null)?.closest('.dropdown')
+    ) {
+      themeMenu.classList.remove('open');
+      btnThemeMenu.classList.remove('open');
+      presetMenu.classList.remove('open');
+      btnPresetMenu.classList.remove('open');
+      importMenu.classList.remove('open');
+      exportMenu.classList.remove('open');
     }
   };
   const handleWindowKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && structurePopover.classList.contains('open')) {
-      setStructurePopoverOpen(false);
+    if (e.key === 'Escape') {
+      closeMenus();
     }
   };
   window.addEventListener('click', handleWindowClick);
@@ -682,6 +793,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     setTheme,
     setLayoutMode,
     setEdgeStyle,
+    setEdgeProfile,
     setShowGrid,
     toggleGrid,
     toggleOutline,
@@ -700,6 +812,9 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
       window.removeEventListener('keydown', handleWindowKeyDown);
       container.removeEventListener('dragover', handleDragOver);
       container.removeEventListener('drop', handleDrop);
+      minimap.destroy();
+      nodePopover.destroy();
+      contextMenu.destroy();
       engine.destroy();
     },
   };

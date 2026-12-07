@@ -4,6 +4,7 @@ import { DotGridLayer } from './dot-grid';
 import type { SpatialIndex } from './spatial-index';
 import type {
   DragState,
+  EdgeProfile,
   EdgeStyle,
   LayoutNode,
   MarqueeState,
@@ -36,6 +37,10 @@ export interface TaperedTrunkGeometry {
   forwardSegments: CubicBezierSegment[];
   endCap: Point;
   backwardSegments: CubicBezierSegment[];
+}
+
+export interface TaperedOrthogonalTrunkGeometry {
+  readonly points: readonly Point[];
 }
 
 export interface OrthogonalEdgeGeometry {
@@ -156,10 +161,17 @@ export function formatOrthogonalEdgeSvgPath(geom: OrthogonalEdgeGeometry): strin
 }
 
 const TAPER_KNOTS = [0, 0.07, 0.16, 0.3, 0.5, 0.7, 0.84, 0.93, 1] as const;
-const TAPER_POWER = 1.5;
+const ORTHOGONAL_ARC_STEPS = 8;
+
+function getPrimaryTaperHalfWidths(theme: MindmapTheme): { startHalf: number; endHalf: number } {
+  return {
+    startHalf: Math.max(2.6, theme.edge.trunkWidth * 1.15),
+    endHalf: Math.max(1.15, theme.edge.branchWidth * 0.65),
+  };
+}
 
 /**
- * Builds a C1-smooth perpendicular-normal tapered Bezier ribbon for organic primary trunks.
+ * Builds a C1-smooth perpendicular-normal uniformly tapered Bezier ribbon for primary trunks.
  * Offsetting along the curve's true unit normal (instead of vertical Y-only) eliminates
  * the cos(theta) mid-curve pinching that occurs on steep primary branches.
  * Shared between Canvas renderer and SVG exporter for 1:1 visual parity.
@@ -168,8 +180,8 @@ export function computeTaperedTrunkGeometry(
   e: EdgeEndpoints,
   theme: MindmapTheme
 ): TaperedTrunkGeometry {
-  const startHalf = Math.max(2.6, theme.edge.trunkWidth * 1.15);
-  const endHalf = Math.max(1.15, theme.edge.branchWidth * 0.65);
+  const { startHalf, endHalf } = getPrimaryTaperHalfWidths(theme);
+  const deltaHalf = startHalf - endHalf;
 
   const evalSide = (t: number, side: 1 | -1) => {
     const u = 1 - t;
@@ -197,10 +209,10 @@ export function computeTaperedTrunkGeometry(
     const nx = -ty / speed;
     const ny = tx / speed;
 
+    // Linear uniform taper from startHalf (t=0) to endHalf (t=1)
     const clampedU = Math.max(0, u);
-    const w = endHalf + (startHalf - endHalf) * Math.pow(clampedU, TAPER_POWER);
-    const dw =
-      clampedU > 0 ? -(startHalf - endHalf) * TAPER_POWER * Math.pow(clampedU, TAPER_POWER - 1) : 0;
+    const w = endHalf + deltaHalf * clampedU;
+    const dw = -deltaHalf;
 
     // Analytic Frenet-Serret offset tangent with curvature clamp to prevent cusps on extreme slopes
     const kappa = (tx * ddy - ty * ddx) / (speed * speed * speed);
@@ -254,6 +266,196 @@ export function computeTaperedTrunkGeometry(
     endCap: { x: lastLower.x, y: lastLower.y },
     backwardSegments,
   };
+}
+
+export function traceTaperedTrunk(
+  path: Pick<CanvasPath, 'moveTo' | 'bezierCurveTo' | 'lineTo' | 'closePath'>,
+  geom: TaperedTrunkGeometry
+): void {
+  path.moveTo(geom.start.x, geom.start.y);
+  for (let s = 0; s < geom.forwardSegments.length; s++) {
+    const seg = geom.forwardSegments[s];
+    path.bezierCurveTo(seg.cp1X, seg.cp1Y, seg.cp2X, seg.cp2Y, seg.x, seg.y);
+  }
+  path.lineTo(geom.endCap.x, geom.endCap.y);
+  for (let s = 0; s < geom.backwardSegments.length; s++) {
+    const seg = geom.backwardSegments[s];
+    path.bezierCurveTo(seg.cp1X, seg.cp1Y, seg.cp2X, seg.cp2Y, seg.x, seg.y);
+  }
+  path.closePath();
+}
+
+export function formatTaperedTrunkSvgPath(geom: TaperedTrunkGeometry): string {
+  const cmds = [
+    `M ${geom.start.x.toFixed(1)} ${geom.start.y.toFixed(1)}`,
+    ...geom.forwardSegments.map(
+      (s) =>
+        `C ${s.cp1X.toFixed(1)} ${s.cp1Y.toFixed(1)}, ${s.cp2X.toFixed(1)} ${s.cp2Y.toFixed(1)}, ${s.x.toFixed(1)} ${s.y.toFixed(1)}`
+    ),
+    `L ${geom.endCap.x.toFixed(1)} ${geom.endCap.y.toFixed(1)}`,
+    ...geom.backwardSegments.map(
+      (s) =>
+        `C ${s.cp1X.toFixed(1)} ${s.cp1Y.toFixed(1)}, ${s.cp2X.toFixed(1)} ${s.cp2Y.toFixed(1)}, ${s.x.toFixed(1)} ${s.y.toFixed(1)}`
+    ),
+    'Z',
+  ];
+  return cmds.join(' ');
+}
+
+/**
+ * Builds an arc-length uniformly tapered closed ribbon for orthogonal primary trunks:
+ * tapers linearly by true path arc length through the horizontal lead-out, sharp 90-degree
+ * vertical spine, rounded fillet arc, and final horizontal entry.
+ * Shared between Canvas renderer and SVG exporter for 1:1 visual parity.
+ */
+export function computeTaperedOrthogonalTrunkGeometry(
+  geom: OrthogonalEdgeGeometry,
+  theme: MindmapTheme
+): TaperedOrthogonalTrunkGeometry {
+  const { startHalf, endHalf } = getPrimaryTaperHalfWidths(theme);
+
+  if (geom.isStraight) {
+    const dx = geom.endX - geom.startX;
+    const dy = geom.endY - geom.startY;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    return {
+      points: [
+        { x: geom.startX + nx * startHalf, y: geom.startY + ny * startHalf },
+        { x: geom.endX + nx * endHalf, y: geom.endY + ny * endHalf },
+        { x: geom.endX - nx * endHalf, y: geom.endY - ny * endHalf },
+        { x: geom.startX - nx * startHalf, y: geom.startY - ny * startHalf },
+      ],
+    };
+  }
+
+  const dirX = geom.endX >= geom.startX ? 1 : -1;
+  const dirY = geom.endY >= geom.startY ? 1 : -1;
+  const r = Math.max(0, geom.radius);
+
+  const l1 = Math.abs(geom.cornerX - geom.startX);
+  const l2 = Math.abs(geom.arcStartY - geom.startY);
+  const l3 = Math.PI * 0.5 * r;
+  const l4 = Math.abs(geom.endX - geom.arcEndX);
+  const totalLen = Math.max(1e-3, l1 + l2 + l3 + l4);
+
+  const widthAt = (s: number): number => {
+    const t = Math.max(0, Math.min(1, s / totalLen));
+    return startHalf + (endHalf - startHalf) * t;
+  };
+
+  const w0 = widthAt(0);
+  const w1 = widthAt(l1);
+  const w2 = widthAt(l1 + l2);
+  const w3 = widthAt(l1 + l2 + l3);
+  const w4 = widthAt(totalLen);
+
+  const cx = geom.arcEndX;
+  const cy = geom.arcStartY;
+  const remainingX = Math.abs(geom.endX - geom.cornerX);
+
+  const pushUnique = (list: Point[], pt: Point) => {
+    const prev = list[list.length - 1];
+    if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.05) {
+      list.push(pt);
+    }
+  };
+
+  // Side B: inner Turn 1 -> outer Turn 2 fillet (radius R + w)
+  const sideB: Point[] = [];
+  pushUnique(sideB, { x: geom.startX, y: geom.startY + dirY * w0 });
+
+  if (r > 0.05) {
+    const rOutStart = r + w2;
+    const sinMin = l2 < w1 ? Math.min(1, Math.max(0, (w1 - l2) / Math.max(1e-3, rOutStart))) : 0;
+    const alphaMin = Math.asin(sinMin);
+
+    if (alphaMin <= 0.001) {
+      pushUnique(sideB, {
+        x: geom.cornerX - dirX * Math.min(w1, l1),
+        y: geom.startY + dirY * w1,
+      });
+    }
+
+    const alphaSpan = Math.PI * 0.5 - alphaMin;
+    const steps = alphaSpan > 0.02 ? ORTHOGONAL_ARC_STEPS : 1;
+    for (let i = 0; i <= steps; i++) {
+      const alpha = alphaMin + (i / steps) * alphaSpan;
+      const frac = alpha / (Math.PI * 0.5);
+      const w = widthAt(l1 + l2 + frac * l3);
+      const rOut = r + w;
+      pushUnique(sideB, {
+        x: cx - dirX * rOut * Math.cos(alpha),
+        y: cy + dirY * rOut * Math.sin(alpha),
+      });
+    }
+  } else {
+    pushUnique(sideB, {
+      x: geom.cornerX - dirX * Math.min(w1, l1),
+      y: geom.startY + dirY * Math.min(w1, l2),
+    });
+    pushUnique(sideB, {
+      x: geom.cornerX - dirX * w2,
+      y: geom.endY + dirY * w3,
+    });
+  }
+  pushUnique(sideB, { x: geom.endX, y: geom.endY + dirY * w4 });
+
+  // Side A: outer Turn 1 -> inner Turn 2 fillet (radius R - w, collapsed cleanly when R <= w)
+  const sideA: Point[] = [];
+  pushUnique(sideA, { x: geom.startX, y: geom.startY - dirY * w0 });
+  pushUnique(sideA, {
+    x: geom.cornerX + dirX * Math.min(w1, remainingX),
+    y: geom.startY - dirY * w1,
+  });
+
+  if (r > w2 + 0.25) {
+    for (let i = 0; i <= ORTHOGONAL_ARC_STEPS; i++) {
+      const frac = i / ORTHOGONAL_ARC_STEPS;
+      const alpha = frac * Math.PI * 0.5;
+      const w = widthAt(l1 + l2 + frac * l3);
+      const rIn = Math.max(0.1, r - w);
+      pushUnique(sideA, {
+        x: cx - dirX * rIn * Math.cos(alpha),
+        y: cy + dirY * rIn * Math.sin(alpha),
+      });
+    }
+  } else {
+    pushUnique(sideA, {
+      x: geom.cornerX + dirX * Math.min(Math.max(r, w2), remainingX),
+      y: geom.endY - dirY * w3,
+    });
+  }
+  pushUnique(sideA, { x: geom.endX, y: geom.endY - dirY * w4 });
+
+  const points: Point[] = [...sideB];
+  for (let i = sideA.length - 1; i >= 0; i--) {
+    pushUnique(points, sideA[i]);
+  }
+  return { points };
+}
+
+export function traceTaperedOrthogonalTrunk(
+  path: Pick<CanvasPath, 'moveTo' | 'lineTo' | 'closePath'>,
+  geom: TaperedOrthogonalTrunkGeometry
+): void {
+  if (geom.points.length < 3) return;
+  path.moveTo(geom.points[0].x, geom.points[0].y);
+  for (let i = 1; i < geom.points.length; i++) {
+    path.lineTo(geom.points[i].x, geom.points[i].y);
+  }
+  path.closePath();
+}
+
+export function formatTaperedOrthogonalTrunkSvgPath(geom: TaperedOrthogonalTrunkGeometry): string {
+  if (geom.points.length < 3) return '';
+  const cmds = [
+    `M ${geom.points[0].x.toFixed(1)} ${geom.points[0].y.toFixed(1)}`,
+    ...geom.points.slice(1).map((p) => `L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`),
+    'Z',
+  ];
+  return cmds.join(' ');
 }
 
 export interface RenderOverlayState {
@@ -358,16 +560,19 @@ export class ThreeLayerRenderer {
 
   private theme: MindmapTheme;
   private edgeStyle: EdgeStyle;
+  private edgeProfile: EdgeProfile;
   private readonly dotGrid: DotGridLayer;
 
   constructor(
     container: HTMLElement,
     theme: MindmapTheme,
     edgeStyle: EdgeStyle = 'curve',
-    showGrid = true
+    showGrid = true,
+    edgeProfile: EdgeProfile = 'uniform'
   ) {
     this.theme = theme;
     this.edgeStyle = edgeStyle;
+    this.edgeProfile = edgeProfile;
     this.dotGrid = new DotGridLayer(showGrid);
 
     this.gridCanvas = this.createLayerCanvas(container, 1);
@@ -406,6 +611,14 @@ export class ThreeLayerRenderer {
 
   public getEdgeStyle(): EdgeStyle {
     return this.edgeStyle;
+  }
+
+  public setEdgeProfile(edgeProfile: EdgeProfile): void {
+    this.edgeProfile = edgeProfile;
+  }
+
+  public getEdgeProfile(): EdgeProfile {
+    return this.edgeProfile;
   }
 
   public resize(width: number, height: number, dpr: number): void {
@@ -529,27 +742,22 @@ export class ThreeLayerRenderer {
       const e = computeEdgeEndpoints(parent, child, this.theme, posOverrides);
 
       if (this.edgeStyle === 'orthogonal') {
+        const ortho = computeOrthogonalEdgeGeometry(e);
+        if (child.depth === 1 && this.edgeProfile === 'tapered') {
+          const batch = getTaperedBatch(child.branchColor.main);
+          traceTaperedOrthogonalTrunk(batch.path, computeTaperedOrthogonalTrunkGeometry(ortho, this.theme));
+          return;
+        }
         const lineWidth =
           child.depth === 1 ? this.theme.edge.trunkWidth : this.theme.edge.branchWidth;
         const batch = getBatch(child.branchColor.main, lineWidth);
-        traceOrthogonalEdge(batch.path, computeOrthogonalEdgeGeometry(e));
+        traceOrthogonalEdge(batch.path, ortho);
         return;
       }
 
-      if (this.theme.edge.taperedTrunk && child.depth === 1) {
-        const geom = computeTaperedTrunkGeometry(e, this.theme);
+      if (child.depth === 1 && this.edgeProfile === 'tapered') {
         const batch = getTaperedBatch(child.branchColor.main);
-        batch.path.moveTo(geom.start.x, geom.start.y);
-        for (let s = 0; s < geom.forwardSegments.length; s++) {
-          const seg = geom.forwardSegments[s];
-          batch.path.bezierCurveTo(seg.cp1X, seg.cp1Y, seg.cp2X, seg.cp2Y, seg.x, seg.y);
-        }
-        batch.path.lineTo(geom.endCap.x, geom.endCap.y);
-        for (let s = 0; s < geom.backwardSegments.length; s++) {
-          const seg = geom.backwardSegments[s];
-          batch.path.bezierCurveTo(seg.cp1X, seg.cp1Y, seg.cp2X, seg.cp2Y, seg.x, seg.y);
-        }
-        batch.path.closePath();
+        traceTaperedTrunk(batch.path, computeTaperedTrunkGeometry(e, this.theme));
         return;
       }
 
@@ -1122,7 +1330,10 @@ export class ThreeLayerRenderer {
     canvas.style.width = '100%';
     canvas.style.height = '100%';
     canvas.style.zIndex = String(zIndex);
-    canvas.style.pointerEvents = zIndex === 3 ? 'auto' : 'none';
+    // Keep all 3 GPU canvas layers non-hit-testable; the solid DOM container owns
+    // pointer events and CSS cursor state to prevent macOS canvas-surface cursor flicker.
+    canvas.style.pointerEvents = 'none';
+    canvas.style.cursor = 'inherit';
     canvas.style.display = 'block';
     container.appendChild(canvas);
     return canvas;

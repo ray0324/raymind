@@ -164,20 +164,32 @@ body,
   justify-content: center;
 }
 
-.tb-select {
+.tb-select-btn {
   height: 28px;
-  padding: 0 8px;
+  padding: 0 9px;
   border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--surface-solid);
   color: var(--text-primary);
+  font-family: inherit;
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
   outline: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
 
-.tb-select:hover {
+.tb-select-btn:hover,
+.tb-select-btn.open {
   border-color: var(--brand);
+}
+
+.tb-caret {
+  font-size: 10px;
+  color: var(--text-secondary);
 }
 
 /* Dropdowns */
@@ -200,6 +212,12 @@ body,
   z-index: 60;
 }
 
+.dropdown-menu.align-left {
+  left: 0;
+  right: auto;
+  min-width: 144px;
+}
+
 .dropdown-menu.open {
   display: flex;
 }
@@ -220,6 +238,12 @@ body,
   color: var(--brand);
 }
 
+.dropdown-menu button.active {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 500;
+}
+
 /* Main workspace */
 .workspace {
   flex: 1;
@@ -233,6 +257,8 @@ body,
   flex: 1;
   position: relative;
   height: 100%;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 /* Bidirectional Outline Panel (fixed overlay drawer — zero canvas resize/jitter!) */

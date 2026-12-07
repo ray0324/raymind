@@ -553,4 +553,10 @@ export class NodePopoverController {
       this.scheduleSync(true);
     }
   };
+
+  public destroy(): void {
+    window.removeEventListener('pointerdown', this.handleWindowPointerDown);
+    window.removeEventListener('keydown', this.handleWindowKeyDown);
+    this.rootEl.remove();
+  }
 }

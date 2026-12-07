@@ -12,6 +12,7 @@ import type {
   ClipboardAdapter,
   DragState,
   DropTarget,
+  EdgeProfile,
   EdgeStyle,
   LayoutMode,
   LayoutNode,
@@ -30,6 +31,8 @@ export interface MindmapEngineOptions {
   theme?: MindmapTheme;
   layoutMode?: LayoutMode;
   edgeStyle?: EdgeStyle;
+  /** Global primary-trunk thickness profile ('uniform' or 'tapered'), applies across all themes */
+  edgeProfile?: EdgeProfile;
   dragMode?: CanvasDragMode;
   /** Whether the shared background dot grid is visible (applies across all themes, defaults to true) */
   showGrid?: boolean;
@@ -52,6 +55,7 @@ export interface MindmapEngineEvents {
   layoutChange: { layout: LayoutResult };
   themeChange: { theme: MindmapTheme };
   edgeStyleChange: { style: EdgeStyle };
+  edgeProfileChange: { profile: EdgeProfile };
   gridVisibilityChange: { visible: boolean };
   dragModeChange: { mode: CanvasDragMode };
   contextMenu: ContextMenuEventPayload;
@@ -63,6 +67,24 @@ export interface MindmapEngineEvents {
 
 type EventKey = keyof MindmapEngineEvents;
 type Listener<K extends EventKey> = (payload: MindmapEngineEvents[K]) => void;
+type CanvasCursorKind = 'default' | 'pointer' | 'grab' | 'grabbing';
+
+const CURSOR_STYLE_ATTR = 'data-mindmap-cursor-styles';
+
+function ensureCursorStyles(): void {
+  if (typeof document === 'undefined' || !document.head) return;
+  if (document.head.querySelector(`style[${CURSOR_STYLE_ATTR}]`)) return;
+  const style = document.createElement('style');
+  style.setAttribute(CURSOR_STYLE_ATTR, '');
+  style.textContent = [
+    '[data-mm-cursor="default"] { cursor: default; }',
+    '[data-mm-cursor="pointer"] { cursor: pointer; }',
+    '[data-mm-cursor="grab"] { cursor: -webkit-grab; cursor: grab; }',
+    '[data-mm-cursor="grabbing"] { cursor: -webkit-grabbing; cursor: grabbing; }',
+    ':root[data-mm-drag-cursor="grabbing"], :root[data-mm-drag-cursor="grabbing"] * { cursor: -webkit-grabbing !important; cursor: grabbing !important; }',
+  ].join('\n');
+  document.head.appendChild(style);
+}
 
 /**
  * Parse pasted indented plain text or Markdown lists into a nested tree structure.
@@ -111,6 +133,7 @@ export class MindmapEngine {
   private doc: MindmapDocumentAdapter;
   private theme: MindmapTheme;
   private edgeStyle: EdgeStyle;
+  private edgeProfile: EdgeProfile;
   private showGrid: boolean;
   private layout: LayoutResult;
 
@@ -128,6 +151,8 @@ export class MindmapEngine {
   private editingDraftOriginalText: string | null = null;
   private suppressNextDocChange = false;
   private lastClipboardFallback = '';
+  private lastCursor: CanvasCursorKind | '' = '';
+  private containerRect = { left: 0, top: 0 };
 
   // Render scheduling (zero CPU when idle!)
   private gridDirty = true;
@@ -161,17 +186,21 @@ export class MindmapEngine {
     this.doc = options.document;
     this.theme = options.theme ?? CLASSIC_THEME;
     this.edgeStyle = options.edgeStyle ?? 'curve';
+    this.edgeProfile = options.edgeProfile ?? 'uniform';
     this.showGrid = options.showGrid ?? true;
     this.dragMode = options.dragMode ?? 'select';
     this.clipboard = options.clipboard ?? null;
 
-    // Ensure container acts as positioned host
+    // Ensure container acts as positioned host & owns stable CSS cursor rules
+    ensureCursorStyles();
     const computedPos = window.getComputedStyle(this.container).position;
     if (computedPos === 'static') {
       this.container.style.position = 'relative';
     }
     this.container.style.overflow = 'hidden';
     this.container.style.userSelect = 'none';
+    (this.container.style as CSSStyleDeclaration & { webkitUserSelect?: string }).webkitUserSelect =
+      'none';
     this.container.style.touchAction = 'none';
     if (!this.container.hasAttribute('tabindex')) {
       this.container.setAttribute('tabindex', '0');
@@ -179,6 +208,7 @@ export class MindmapEngine {
     this.container.style.outline = 'none';
 
     const rect = this.container.getBoundingClientRect();
+    this.containerRect = { left: rect.left, top: rect.top };
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     this.camera = new Camera(rect.width || 1000, rect.height || 640, dpr);
     this.measurer = new TextMeasurer();
@@ -189,7 +219,13 @@ export class MindmapEngine {
     );
     this.spatialIndex = new SpatialIndex();
     this.animator = new Animator();
-    this.renderer = new ThreeLayerRenderer(this.container, this.theme, this.edgeStyle, this.showGrid);
+    this.renderer = new ThreeLayerRenderer(
+      this.container,
+      this.theme,
+      this.edgeStyle,
+      this.showGrid,
+      this.edgeProfile
+    );
     this.renderer.resize(this.camera.viewportWidth, this.camera.viewportHeight, dpr);
 
     this.editor = new EditorOverlay(this.container, this.theme, {
@@ -235,17 +271,17 @@ export class MindmapEngine {
     this.resizeObserver.observe(this.container);
     this.watchDevicePixelRatio();
 
-    // Bind input events
-    const target = this.renderer.overlayCanvas;
-    target.addEventListener('pointerdown', this.handlePointerDown);
+    // Bind input events directly to the solid DOM container (all 3 canvases are pointer-events: none)
+    this.container.addEventListener('pointerdown', this.handlePointerDown);
     window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
-    target.addEventListener('dblclick', this.handleDoubleClick);
-    target.addEventListener('wheel', this.handleWheel, { passive: false });
-    target.addEventListener('contextmenu', this.handleContextMenu);
+    this.container.addEventListener('dblclick', this.handleDoubleClick);
+    this.container.addEventListener('wheel', this.handleWheel, { passive: false });
+    this.container.addEventListener('contextmenu', this.handleContextMenu);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleWindowBlur);
+    window.addEventListener('resize', this.refreshContainerRect);
     this.updateIdleCursor();
 
     // Paint initial frame synchronously so mount/reload has zero blank-frame flash
@@ -328,6 +364,18 @@ export class MindmapEngine {
     this.emit('edgeStyleChange', { style });
   }
 
+  public getEdgeProfile(): EdgeProfile {
+    return this.edgeProfile;
+  }
+
+  public setEdgeProfile(profile: EdgeProfile): void {
+    if (this.edgeProfile === profile) return;
+    this.edgeProfile = profile;
+    this.renderer.setEdgeProfile(profile);
+    this.requestRender({ static: true, overlay: true });
+    this.emit('edgeProfileChange', { profile });
+  }
+
   public getShowGrid(): boolean {
     return this.showGrid;
   }
@@ -366,6 +414,7 @@ export class MindmapEngine {
       this.hoveredToggleId = null;
       this.isSpacePressed = false;
       this.spaceUsedForPan = false;
+      this.setGlobalDragCursor(false);
 
       if (this.selectedIds.size > 0) {
         this.selectedIds.clear();
@@ -702,16 +751,18 @@ export class MindmapEngine {
     }
     this.unsubscribeDoc();
     this.resizeObserver.disconnect();
-    const target = this.renderer.overlayCanvas;
-    target.removeEventListener('pointerdown', this.handlePointerDown);
+    this.container.removeEventListener('pointerdown', this.handlePointerDown);
     window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerUp);
-    target.removeEventListener('dblclick', this.handleDoubleClick);
-    target.removeEventListener('wheel', this.handleWheel);
-    target.removeEventListener('contextmenu', this.handleContextMenu);
+    this.container.removeEventListener('dblclick', this.handleDoubleClick);
+    this.container.removeEventListener('wheel', this.handleWheel);
+    this.container.removeEventListener('contextmenu', this.handleContextMenu);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleWindowBlur);
+    window.removeEventListener('resize', this.refreshContainerRect);
+    this.setGlobalDragCursor(false);
+    delete this.container.dataset.mmCursor;
 
     this.editor.destroy();
     this.renderer.destroy();
@@ -999,11 +1050,15 @@ export class MindmapEngine {
 
   // ==================== Pointer & Wheel Events ====================
 
-  private getLocalScreenPoint(e: { clientX: number; clientY: number }): Point {
+  private refreshContainerRect = (): void => {
     const rect = this.container.getBoundingClientRect();
+    this.containerRect = { left: rect.left, top: rect.top };
+  };
+
+  private getLocalScreenPoint(e: { clientX: number; clientY: number }): Point {
     return {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
+      x: e.clientX - this.containerRect.left,
+      y: e.clientY - this.containerRect.top,
     };
   }
 
@@ -1024,6 +1079,7 @@ export class MindmapEngine {
 
   private handleResize(): void {
     const rect = this.container.getBoundingClientRect();
+    this.containerRect = { left: rect.left, top: rect.top };
     if (rect.width <= 0 || rect.height <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const prevW = this.camera.viewportWidth;
@@ -1052,17 +1108,65 @@ export class MindmapEngine {
     this.emitViewportChange();
   }
 
+  private setCursor(next: CanvasCursorKind): void {
+    if (this.lastCursor === next) return;
+    this.lastCursor = next;
+    this.container.dataset.mmCursor = next;
+  }
+
+  private setGlobalDragCursor(active: boolean): void {
+    if (typeof document === 'undefined') return;
+    if (active) {
+      document.documentElement.dataset.mmDragCursor = 'grabbing';
+    } else if (document.documentElement.dataset.mmDragCursor) {
+      delete document.documentElement.dataset.mmDragCursor;
+    }
+  }
+
   private updateIdleCursor(): void {
     if (this.isPanning || this.drag?.active) return;
     if (this.dragMode === 'pan' || this.isSpacePressed) {
-      this.renderer.overlayCanvas.style.cursor = 'grab';
+      this.setCursor('grab');
       return;
     }
-    this.renderer.overlayCanvas.style.cursor =
-      this.hoveredToggleId || this.hoveredId ? 'pointer' : 'default';
+    // Keep steady arrow cursor across blank canvas & nodes to eliminate arrow<->hand flicker;
+    // only show pointer hand when directly over a visible collapse/expand badge.
+    this.setCursor(this.hoveredToggleId ? 'pointer' : 'default');
+  }
+
+  private isCollapseToggleInteractive(node: LayoutNode): boolean {
+    if (!node.collapseToggleRect) return false;
+    if (node.data.collapsed && node.hiddenDescendantCount > 0) return true;
+    if (!node.data.collapsed && node.data.children.length > 0) {
+      return (
+        node.id === this.hoveredId ||
+        node.id === this.hoveredToggleId ||
+        (this.selectedIds.size === 1 && this.selectedIds.has(node.id))
+      );
+    }
+    return false;
+  }
+
+  private isInActiveToggleCorridor(world: Point): LayoutNode | null {
+    const activeId = this.hoveredToggleId ?? this.hoveredId;
+    if (!activeId) return null;
+    const node = this.layout.nodes.get(activeId);
+    if (!node || node.data.collapsed || !node.collapseToggleRect || node.data.children.length === 0) {
+      return null;
+    }
+    const r = node.collapseToggleRect;
+    const minX = Math.min(node.x + node.width, r.x);
+    const maxX = Math.max(node.x, r.x + r.width);
+    const minY = r.y - 4;
+    const maxY = r.y + r.height + 4;
+    if (world.x >= minX && world.x <= maxX && world.y >= minY && world.y <= maxY) {
+      return node;
+    }
+    return null;
   }
 
   private handleContextMenu = (e: MouseEvent): void => {
+    if (e.target !== this.container) return;
     e.preventDefault();
     if (this.dragMode === 'pan') {
       return;
@@ -1071,6 +1175,7 @@ export class MindmapEngine {
       this.editor.close(true);
     }
 
+    this.refreshContainerRect();
     const screen = this.getLocalScreenPoint(e);
     const world = this.camera.screenToWorld(screen.x, screen.y);
     const hitNode = this.spatialIndex.hitTestNode(world.x, world.y);
@@ -1127,6 +1232,8 @@ export class MindmapEngine {
   };
 
   private handlePointerDown = (e: PointerEvent): void => {
+    if (e.target !== this.container) return;
+    this.refreshContainerRect();
     const screen = this.getLocalScreenPoint(e);
     const world = this.camera.screenToWorld(screen.x, screen.y);
 
@@ -1153,10 +1260,12 @@ export class MindmapEngine {
     //  2) Temporary pan in Select mode (Space + Left drag — does NOT activate the pan button)
     //  3) Middle mouse button drag
     if (e.button === 1 || (e.button === 0 && (this.dragMode === 'pan' || this.isSpacePressed))) {
+      e.preventDefault();
       this.isPanning = true;
       if (this.isSpacePressed) this.spaceUsedForPan = true;
       this.panLastScreen = screen;
-      this.renderer.overlayCanvas.style.cursor = 'grabbing';
+      this.setCursor('grabbing');
+      this.setGlobalDragCursor(true);
       this.emit('interactionChange', { active: true });
       return;
     }
@@ -1168,8 +1277,10 @@ export class MindmapEngine {
 
     if (e.button !== 0) return;
 
-    // 1. Check collapse/expand toggle pill first
-    const toggleNode = this.spatialIndex.hitTestCollapseToggle(world.x, world.y);
+    // 1. Check visible collapse/expand toggle pill first
+    const toggleNode = this.spatialIndex.hitTestCollapseToggle(world.x, world.y, (n) =>
+      this.isCollapseToggleInteractive(n)
+    );
     if (toggleNode) {
       this.doc.toggleCollapse(toggleNode.id);
       return;
@@ -1221,6 +1332,20 @@ export class MindmapEngine {
   };
 
   private handlePointerMove = (e: PointerEvent): void => {
+    // Fast-path exit when idle in Pan mode, Space-pan hold, or hovering outside the canvas container:
+    // zero DOM reads, zero layout syncs, zero cursor/overlay churn.
+    if (!this.isPanning && !this.marquee && !this.drag) {
+      if (this.dragMode === 'pan' || this.isSpacePressed || e.target !== this.container) {
+        if (this.hoveredId !== null || this.hoveredToggleId !== null) {
+          this.hoveredId = null;
+          this.hoveredToggleId = null;
+          this.updateIdleCursor();
+          this.requestRender({ overlay: true });
+        }
+        return;
+      }
+    }
+
     const screen = this.getLocalScreenPoint(e);
     const world = this.camera.screenToWorld(screen.x, screen.y);
 
@@ -1260,7 +1385,8 @@ export class MindmapEngine {
       );
       if (!this.drag.active && dist >= 6) {
         this.drag.active = true;
-        this.renderer.overlayCanvas.style.cursor = 'grabbing';
+        this.setCursor('grabbing');
+        this.setGlobalDragCursor(true);
         this.emit('interactionChange', { active: true });
       }
       if (this.drag.active) {
@@ -1272,10 +1398,8 @@ export class MindmapEngine {
       return;
     }
 
-    // Hover feedback (disabled in pan-only mode / temporary Space pan / outside container)
+    // Hover feedback (only when pointer is inside container bounds in idle Select mode)
     if (
-      this.dragMode === 'pan' ||
-      this.isSpacePressed ||
       screen.x < 0 ||
       screen.y < 0 ||
       screen.x > this.camera.viewportWidth ||
@@ -1290,8 +1414,12 @@ export class MindmapEngine {
       return;
     }
 
-    const toggleHit = this.spatialIndex.hitTestCollapseToggle(world.x, world.y);
-    const nodeHit = toggleHit ? null : this.spatialIndex.hitTestNode(world.x, world.y);
+    const toggleHit = this.spatialIndex.hitTestCollapseToggle(world.x, world.y, (n) =>
+      this.isCollapseToggleInteractive(n)
+    );
+    const nodeHit = toggleHit
+      ? null
+      : (this.spatialIndex.hitTestNode(world.x, world.y) ?? this.isInActiveToggleCorridor(world));
     const nextHoverId = nodeHit?.id ?? null;
     const nextToggleId = toggleHit?.id ?? null;
 
@@ -1306,6 +1434,7 @@ export class MindmapEngine {
   private handlePointerUp = (): void => {
     if (this.isPanning) {
       this.isPanning = false;
+      this.setGlobalDragCursor(false);
       this.updateIdleCursor();
       this.emit('interactionChange', { active: false });
       return;
@@ -1321,6 +1450,7 @@ export class MindmapEngine {
     if (this.drag) {
       const dragState = this.drag;
       this.drag = null;
+      this.setGlobalDragCursor(false);
       this.updateIdleCursor();
 
       if (dragState.active && dragState.dropTarget) {
@@ -1341,7 +1471,8 @@ export class MindmapEngine {
   };
 
   private handleDoubleClick = (e: MouseEvent): void => {
-    if (this.dragMode === 'pan' || this.isSpacePressed) return;
+    if (e.target !== this.container || this.dragMode === 'pan' || this.isSpacePressed) return;
+    this.refreshContainerRect();
     const screen = this.getLocalScreenPoint(e);
     const world = this.camera.screenToWorld(screen.x, screen.y);
     const hit = this.spatialIndex.hitTestNode(world.x, world.y);
@@ -1484,9 +1615,11 @@ export class MindmapEngine {
   // ==================== Keyboard Shortcuts & Spatial Navigation ====================
 
   private handleWindowBlur = (): void => {
-    if (this.isSpacePressed || this.spaceUsedForPan) {
+    if (this.isSpacePressed || this.spaceUsedForPan || this.isPanning) {
       this.isSpacePressed = false;
       this.spaceUsedForPan = false;
+      this.isPanning = false;
+      this.setGlobalDragCursor(false);
       this.updateIdleCursor();
     }
   };
@@ -1547,7 +1680,7 @@ export class MindmapEngine {
         this.hoveredToggleId = null;
         this.requestRender({ overlay: true });
       }
-      this.renderer.overlayCanvas.style.cursor = 'grab';
+      this.setCursor('grab');
       return;
     }
 

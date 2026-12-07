@@ -11,7 +11,7 @@
 - **`dot-grid.ts`（跨主题公共网格点层 `DotGridLayer`）**：独立于单个主题的 GPU `CanvasPattern` 点阵网格渲染能力，结合 `resolveCanvasDotGrid(theme)` 自动适配所有明暗主题点色，支持实时显隐切换。
 - **`renderer.ts`（三层 Canvas 渲染管线）**：
   - 底层 Grid Canvas：组合 `DotGridLayer` 实现跨主题共享点阵背景（`zoom < minZoom` 自动隐藏，显隐独立控制）。
-  - 中间层 Static Content Canvas：R-Tree 视口剔除、同色同宽连线 `Path2D` 批处理、三次贝塞尔曲线 / 渐变粗细主干 / 直线倒角连线（`curve` / `orthogonal`）、远景 LOD 简化（`zoom < 0.3`）。
+  - 中间层 Static Content Canvas：R-Tree 视口剔除、同色同宽连线 `Path2D` 批处理、曲线 / 直线倒角（`EdgeStyle`）× 均匀等宽 / 一级均匀渐细（`EdgeProfile`）全组合渲染、远景 LOD 简化（`zoom < 0.3`）。
   - 顶层 Interaction Overlay Canvas：祖先路径溯源高亮、悬停/选中/编辑态边框、框选矩形、拖拽幽灵卡片与磁吸虚线占位框。
 - **`editor-overlay.ts`（零抖动双态文本编辑）**：像素级锚定至节点文本区的 `<div contenteditable>` 浮层，内置中文 IME（`compositionstart` / `compositionend`）组合态防误触锁。
 - **`animator.ts`（缓动动画引擎）**：基于 `cubic-bezier(0.2, 0, 0, 1)` 的 200ms 节点让位与相机平滑过渡插值。
