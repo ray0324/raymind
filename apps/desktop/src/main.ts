@@ -83,7 +83,7 @@ async function main(): Promise<void> {
 
   // 2. Wire native OS Copy/Cut/Paste events on macOS WKWebView when canvas (non-input) is focused
   document.addEventListener('copy', (e) => {
-    if (isEditableElement(document.activeElement)) return;
+    if (isEditableElement(document.activeElement) || workbench.engine.getDragMode() === 'pan') return;
     e.preventDefault();
     void workbench.engine.copySelectedToClipboard().then((ok) => {
       if (ok) showToast('已复制大纲文本');
@@ -91,7 +91,7 @@ async function main(): Promise<void> {
   });
 
   document.addEventListener('cut', (e) => {
-    if (isEditableElement(document.activeElement)) return;
+    if (isEditableElement(document.activeElement) || workbench.engine.getDragMode() === 'pan') return;
     e.preventDefault();
     void workbench.engine.cutSelectedToClipboard().then((ok) => {
       if (ok) showToast('已剪切节点');
@@ -99,7 +99,7 @@ async function main(): Promise<void> {
   });
 
   document.addEventListener('paste', (e) => {
-    if (isEditableElement(document.activeElement)) return;
+    if (isEditableElement(document.activeElement) || workbench.engine.getDragMode() === 'pan') return;
     e.preventDefault();
     void workbench.engine.pasteFromClipboard();
   });

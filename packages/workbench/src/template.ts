@@ -12,26 +12,11 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
       <div class="toolbar-divider"></div>
 
       <div class="toolbar-group">
-        <button class="tb-btn" id="btn-undo" title="撤销 (⌘Z)">↶ 撤销</button>
-        <button class="tb-btn" id="btn-redo" title="重做 (⌘⇧Z)">↷ 重做</button>
-      </div>
-
-      <div class="toolbar-divider"></div>
-
-      <div class="toolbar-group">
         <select class="tb-select" id="select-theme" title="切换视觉主题">
           <option value="classic-light">主题：经典</option>
           <option value="minimal-elegant">主题：流光</option>
           <option value="xmind-classic">主题：彩虹</option>
           <option value="xmind-dark">主题：暗夜</option>
-        </select>
-        <select class="tb-select" id="select-layout" title="布局模式">
-          <option value="mindmap">双向导图</option>
-          <option value="right">向右逻辑图</option>
-        </select>
-        <select class="tb-select" id="select-edge-style" title="分支连接线风格">
-          <option value="curve">连线：曲线</option>
-          <option value="orthogonal">连线：直线倒角</option>
         </select>
         <select class="tb-select" id="select-preset" title="数据集与万级性能压测">
           <option value="sample">架构演示</option>
@@ -81,6 +66,141 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
       <section class="canvas-stage" id="canvas-container"></section>
     </main>
 
+    <!-- Bottom-left vertical toolbar (Undo / Redo / Structure & Branch Line) -->
+    <div class="left-tool-dock" id="left-tool-dock">
+      <div class="left-tool-rail" role="toolbar" aria-label="快捷工具栏" aria-orientation="vertical">
+        <button class="left-rail-btn" id="btn-undo" type="button" title="撤销 (⌘Z)" aria-label="撤销">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 14L4 9l5-5" />
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+          </svg>
+        </button>
+        <button class="left-rail-btn" id="btn-redo" type="button" title="重做 (⌘⇧Z)" aria-label="重做">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 14l5-5-5-5" />
+            <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+          </svg>
+        </button>
+        <button
+          class="left-rail-btn"
+          id="btn-structure-menu"
+          type="button"
+          title="结构与分支线"
+          aria-label="结构与分支线"
+          aria-haspopup="true"
+          aria-expanded="false"
+        >
+          <span class="structure-trigger-icon" id="structure-trigger-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 12h14" />
+              <path d="M12 12c2 0 2.5-5.5 6.5-5.5" />
+              <path d="M12 12c2 0 2.5 5.5 6.5 5.5" />
+              <path d="M12 12c-2 0-2.5-5.5-6.5-5.5" />
+              <path d="M12 12c-2 0-2.5 5.5-6.5 5.5" />
+            </svg>
+          </span>
+        </button>
+        <button
+          class="left-rail-btn active"
+          id="btn-toggle-grid"
+          type="button"
+          title="隐藏网格点"
+          aria-label="显示/隐藏网格点"
+          aria-pressed="true"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+            <circle cx="5.5" cy="5.5" r="1.7" />
+            <circle cx="12" cy="5.5" r="1.7" />
+            <circle cx="18.5" cy="5.5" r="1.7" />
+            <circle cx="5.5" cy="12" r="1.7" />
+            <circle cx="12" cy="12" r="1.7" />
+            <circle cx="18.5" cy="12" r="1.7" />
+            <circle cx="5.5" cy="18.5" r="1.7" />
+            <circle cx="12" cy="18.5" r="1.7" />
+            <circle cx="18.5" cy="18.5" r="1.7" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="structure-popover" id="structure-popover" role="dialog" aria-label="结构与分支线设置">
+        <div class="structure-section">
+          <div class="structure-section-title">结构</div>
+          <div class="structure-grid">
+            <button
+              class="structure-option-btn"
+              type="button"
+              data-layout-mode="right"
+              title="向右逻辑图"
+              aria-label="向右逻辑图"
+              aria-pressed="false"
+            >
+              <svg width="32" height="28" viewBox="0 0 32 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="6.5" cy="14" r="2.2" fill="currentColor" stroke="none" />
+                <path d="M12.5 6.5C9.5 6.5 9.5 14 6.5 14C9.5 14 9.5 21.5 12.5 21.5" />
+                <line x1="16" y1="6.5" x2="25.5" y2="6.5" class="svg-leaf" />
+                <line x1="16" y1="14" x2="25.5" y2="14" class="svg-leaf" />
+                <line x1="16" y1="21.5" x2="25.5" y2="21.5" class="svg-leaf" />
+              </svg>
+            </button>
+            <button
+              class="structure-option-btn active"
+              type="button"
+              data-layout-mode="mindmap"
+              title="双向导图"
+              aria-label="双向导图"
+              aria-pressed="true"
+            >
+              <svg width="32" height="28" viewBox="0 0 32 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M11.5 6.5C14.5 6.5 14.5 14 16 14C14.5 14 14.5 21.5 11.5 21.5" />
+                <path d="M20.5 6.5C17.5 6.5 17.5 14 16 14C17.5 14 17.5 21.5 20.5 21.5" />
+                <line x1="12" y1="14" x2="20" y2="14" />
+                <line x1="5" y1="6.5" x2="8.5" y2="6.5" class="svg-leaf" />
+                <line x1="5" y1="14" x2="8.5" y2="14" class="svg-leaf" />
+                <line x1="5" y1="21.5" x2="8.5" y2="21.5" class="svg-leaf" />
+                <line x1="23.5" y1="6.5" x2="27" y2="6.5" class="svg-leaf" />
+                <line x1="23.5" y1="14" x2="27" y2="14" class="svg-leaf" />
+                <line x1="23.5" y1="21.5" x2="27" y2="21.5" class="svg-leaf" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="structure-section">
+          <div class="structure-section-title">分支线</div>
+          <div class="branch-line-grid">
+            <button
+              class="branch-line-btn"
+              type="button"
+              data-edge-style="orthogonal"
+              title="直线倒角"
+              aria-label="直线倒角"
+              aria-pressed="false"
+            >
+              <svg width="48" height="28" viewBox="0 0 48 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 14H23" />
+                <path d="M23 14V10Q23 4 29 4H40" />
+                <path d="M23 14V18Q23 24 29 24H40" />
+              </svg>
+            </button>
+            <button
+              class="branch-line-btn active"
+              type="button"
+              data-edge-style="curve"
+              title="曲线"
+              aria-label="曲线"
+              aria-pressed="true"
+            >
+              <svg width="48" height="28" viewBox="0 0 48 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 14H16" />
+                <path d="M16 14C25 14 29 5 40 5" />
+                <path d="M16 14C25 14 29 23 40 23" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Bottom-left performance telemetry HUD -->
     <div class="perf-hud" id="perf-hud">
       <span class="perf-pill"><strong id="hud-fps">60</strong> FPS</span>
@@ -102,14 +222,16 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
         <canvas id="minimap-canvas" width="204" height="128"></canvas>
       </div>
       <div class="zoom-bar">
-        <div class="mode-switch" role="group" aria-label="画布交互模式">
-          <button class="zoom-btn mode-btn active" id="btn-mode-pan" title="平移画布模式 (H) · 空白处左键拖拽平移">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
-          </button>
-          <button class="zoom-btn mode-btn" id="btn-mode-select" title="选择模式 (V) · 空白处左键框选">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4l7.07 17 2.51-7.39L21 11.07z"/></svg>
-          </button>
-        </div>
+        <button
+          class="zoom-btn mode-btn"
+          id="btn-mode-pan"
+          type="button"
+          aria-label="平移模式"
+          aria-pressed="false"
+          title="平移模式 (H) · 选中后仅可平移画布，按 Space 切回选择模式"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
+        </button>
         <div class="zoom-sep"></div>
         <button class="zoom-btn" id="btn-zoom-out" title="缩小 (⌘-)">−</button>
         <span class="zoom-label" id="zoom-label">100%</span>
@@ -137,9 +259,9 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
           <div><kbd>⌘Z</kbd> / <kbd>⌘⇧Z</kbd> 撤销 / 重做</div>
           <div><kbd>⌘0</kbd> 一键居中适应画布</div>
           <div><kbd>右键点击</kbd> 节点 / 画布快捷菜单</div>
-          <div><kbd>空白处拖拽</kbd> 平移画布（默认） / <kbd>Space</kbd>+拖拽</div>
-          <div><kbd>⇧</kbd>/<kbd>⌘</kbd>+空白拖拽 临时框选多节点</div>
-          <div><kbd>H</kbd> / <kbd>V</kbd> 切换平移 / 选择模式</div>
+          <div><kbd>空白处拖拽</kbd> 框选多节点（选择模式）</div>
+          <div><kbd>Space</kbd>+拖拽 临时平移画布（选择模式）</div>
+          <div><kbd>H</kbd> 进入平移模式 / <kbd>Space</kbd> 切回选择模式</div>
           <div><kbd>⌘</kbd>+滚轮 / 双指捏合 缩放 (10%～400%)</div>
           <div><kbd>拖拽节点</kbd> 磁吸换父级 / 排序</div>
           <div><kbd>⌘X</kbd> / <kbd>⌘C</kbd> / <kbd>⌘V</kbd> 剪切 / 复制 / 粘贴拆树</div>

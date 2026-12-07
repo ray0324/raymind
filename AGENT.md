@@ -55,7 +55,7 @@
 ### 3.1 渲染性能红线（万级节点 60fps + 静止零 CPU）
 - **严禁常驻 `requestAnimationFrame` 循环**：`MindmapEngine` 仅在收到输入、文档变更或动画进行中时通过 `gridDirty` / `staticDirty` / `overlayDirty` 脏标记按需调度帧绘制，静止后必须完全停止 rAF。
 - **三层 Canvas 职责隔离**：
-  1. **Grid Canvas（底层）**：点阵背景必须基于缓存的 `CanvasPattern` 平铺，禁止按点遍历绘制；`zoom < theme.canvas.dotMinZoom` 时跳过。
+  1. **Grid Canvas（底层）**：点阵背景已抽象为跨主题公共能力（`@mindmap/theme` 的 `SHARED_CANVAS_DOT_GRID` / `resolveCanvasDotGrid` + `@mindmap/core` 的 `DotGridLayer`），必须基于缓存的 `CanvasPattern` 平铺，禁止按点遍历绘制；显隐状态贯穿所有主题，由 `MindmapEngine.setShowGrid()` 统一控制，`zoom < grid.minZoom` 时自动跳过。
   2. **Static Content Canvas（中间层）**：必须先通过 `SpatialIndex.queryViewport()` 做 `O(log N)` 视口剔除，再对同色同宽连线进行 `Path2D` 合批；高密度场景（可见节点较多）应避免高开销 `shadowBlur`；`zoom < theme.canvas.lodMinZoom` 时切入 LOD 简化渲染。
   3. **Interaction Overlay Canvas（顶层）**：负责悬停态、选中态、编辑态边框、祖先路径高亮、框选矩形与拖拽幽灵卡片。
 - **文本测量缓存**：所有文本换行与尺寸计算走 `TextMeasurer` LRU 缓存，切勿在渲染热路径重复创建 Canvas 或频繁 `measureText`。
@@ -69,7 +69,7 @@
 - 修改连线样式、节点形态、标签圆角或主题 Token 时，必须同步核对 `exportToSvg()` 并在 `packages/core/src/__tests__/core.test.ts` 与 `packages/store/src/__tests__/store.test.ts` 中保持测试覆盖。
 
 ### 3.4 交互模式与 UI 布局约定
-- **鼠标操作分工**：左键拖拽空白画布支持两种显式模式——**平移模式**（`pan`，快捷键 `H`，默认）与**选择模式**（`select`，快捷键 `V`，箭头光标框选）；**右键 100% 专用于上下文菜单**，切勿将右键拖拽重新绑定为平移画布。
+- **鼠标操作分工**：默认为**选择模式**（`select`，平移图标未选中，支持点选/编辑/拖拽节点与空白处框选，按住 `Space`+拖拽可临时平移画布且不选中平移图标）；点击右下角**平移模式**图标（或按 `H`）进入纯平移锁定模式（`pan`，画面仅支持平移，禁用选择、编辑与右键菜单，点按 `Space` 或 `V` 切回选择模式）；选择模式下**右键 100% 专用于上下文菜单**，切勿将右键拖拽重新绑定为平移画布。
 - **macOS 触控板保护**：`packages/workbench/src/context-menu.ts` 保留右键弹出后的微滚轮防误关保护窗口，勿随意移除。
 - **零抖动大纲与零 FOUC 启动**：
   - 大纲面板是固定抽屉浮层（`position: fixed`），切勿改为挤压主画布宽度的 Flex 布局（否则触发 `ResizeObserver` 重排抖动）。

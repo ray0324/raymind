@@ -1,5 +1,6 @@
 import { resolveNodeFillColor, type MindmapTheme } from '@mindmap/theme';
 import type { Camera } from './camera';
+import { DotGridLayer } from './dot-grid';
 import type { SpatialIndex } from './spatial-index';
 import type {
   DragState,
@@ -357,16 +358,17 @@ export class ThreeLayerRenderer {
 
   private theme: MindmapTheme;
   private edgeStyle: EdgeStyle;
-  private gridPatternCache: {
-    key: string;
-    pattern: CanvasPattern;
-    tileSizeCss: number;
-  } | null = null;
-  private gridTileCanvas: HTMLCanvasElement | null = null;
+  private readonly dotGrid: DotGridLayer;
 
-  constructor(container: HTMLElement, theme: MindmapTheme, edgeStyle: EdgeStyle = 'curve') {
+  constructor(
+    container: HTMLElement,
+    theme: MindmapTheme,
+    edgeStyle: EdgeStyle = 'curve',
+    showGrid = true
+  ) {
     this.theme = theme;
     this.edgeStyle = edgeStyle;
+    this.dotGrid = new DotGridLayer(showGrid);
 
     this.gridCanvas = this.createLayerCanvas(container, 1);
     this.staticCanvas = this.createLayerCanvas(container, 2);
@@ -387,7 +389,15 @@ export class ThreeLayerRenderer {
 
   public setTheme(theme: MindmapTheme): void {
     this.theme = theme;
-    this.gridPatternCache = null;
+    this.dotGrid.invalidateCache();
+  }
+
+  public setShowGrid(show: boolean): void {
+    this.dotGrid.setVisible(show);
+  }
+
+  public getShowGrid(): boolean {
+    return this.dotGrid.isVisible();
   }
 
   public setEdgeStyle(edgeStyle: EdgeStyle): void {
@@ -418,61 +428,11 @@ export class ThreeLayerRenderer {
   }
 
   /**
-   * Layer 1: Background & GPU-tiled dot matrix grid using cached CanvasPattern.
+   * Layer 1: Background & shared GPU-tiled dot matrix grid across all themes.
    * Runs in < 0.2ms even on 4K Retina displays instead of thousands of per-frame arc() calls.
    */
   public renderGrid(camera: Camera): void {
-    const ctx = this.gridCtx;
-    const { viewportWidth: w, viewportHeight: h, dpr, zoom } = camera;
-
-    ctx.save();
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = this.theme.canvas.background;
-    ctx.fillRect(0, 0, w, h);
-
-    if (this.theme.canvas.showDots !== false && zoom >= this.theme.canvas.dotMinZoom) {
-      const step = this.theme.canvas.dotSpacing * zoom;
-      if (step >= 8) {
-        const tilePx = Math.max(8, Math.round(step * dpr));
-        const tileSizeCss = tilePx / dpr;
-        const radius = Math.max(0.85, Math.min(1.6, this.theme.canvas.dotRadius * Math.sqrt(zoom)));
-        const cacheKey = `${this.theme.name}|${tilePx}|${dpr}|${radius.toFixed(2)}`;
-
-        if (!this.gridPatternCache || this.gridPatternCache.key !== cacheKey) {
-          if (!this.gridTileCanvas) {
-            this.gridTileCanvas = document.createElement('canvas');
-          }
-          const tile = this.gridTileCanvas;
-          tile.width = tilePx;
-          tile.height = tilePx;
-          const tctx = tile.getContext('2d');
-          if (tctx) {
-            tctx.clearRect(0, 0, tilePx, tilePx);
-            tctx.fillStyle = this.theme.canvas.dotColor;
-            tctx.beginPath();
-            const c = tilePx * 0.5;
-            tctx.arc(c, c, radius * dpr, 0, Math.PI * 2);
-            tctx.fill();
-            const pattern = ctx.createPattern(tile, 'repeat');
-            if (pattern) {
-              this.gridPatternCache = { key: cacheKey, pattern, tileSizeCss };
-            }
-          }
-        }
-
-        if (this.gridPatternCache) {
-          const { pattern, tileSizeCss: ts } = this.gridPatternCache;
-          const ox = (((camera.x - ts * 0.5) % ts) + ts) % ts;
-          const oy = (((camera.y - ts * 0.5) % ts) + ts) % ts;
-          ctx.translate(ox - ts, oy - ts);
-          ctx.scale(1 / dpr, 1 / dpr);
-          ctx.fillStyle = pattern;
-          ctx.fillRect(0, 0, (w + ts * 2) * dpr, (h + ts * 2) * dpr);
-        }
-      }
-    }
-
-    ctx.restore();
+    this.dotGrid.render(this.gridCtx, camera, this.theme);
   }
 
   /**

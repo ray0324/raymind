@@ -35,6 +35,25 @@ export interface PriorityToken {
   readonly color: string;
 }
 
+export interface CanvasDotGridSpec {
+  readonly color: string;
+  readonly spacing: number;
+  readonly radius: number;
+  readonly minZoom: number;
+}
+
+/**
+ * Shared dot-matrix grid defaults spanning every theme.
+ * Individual themes only supply a harmonious `dotColor` (or fall back automatically by light/dark mode).
+ */
+export const SHARED_CANVAS_DOT_GRID = {
+  spacing: 24,
+  radius: 1.2,
+  minZoom: 0.35,
+  lightColor: '#DCE0E6',
+  darkColor: '#273044',
+} as const;
+
 export interface MindmapTheme {
   readonly name: string;
   readonly label: string;
@@ -42,11 +61,10 @@ export interface MindmapTheme {
   readonly fontFamily: string;
   readonly canvas: {
     readonly background: string;
-    readonly showDots?: boolean;
-    readonly dotColor: string;
-    readonly dotSpacing: number;
-    readonly dotRadius: number;
-    readonly dotMinZoom: number;
+    readonly dotColor?: string;
+    readonly dotSpacing?: number;
+    readonly dotRadius?: number;
+    readonly dotMinZoom?: number;
     readonly lodMinZoom: number;
   };
   readonly branchPalette: readonly BranchColorToken[];
@@ -149,11 +167,7 @@ export const CLASSIC_THEME: MindmapTheme = {
   fontFamily: SHARED_FONT_FAMILY,
   canvas: {
     background: '#F5F6F7',
-    showDots: true,
     dotColor: '#DEE0E3',
-    dotSpacing: 24,
-    dotRadius: 1.25,
-    dotMinZoom: 0.35,
     lodMinZoom: 0.3,
   },
   branchPalette: CLASSIC_BRANCH_PALETTE,
@@ -274,11 +288,7 @@ export const XMIND_CLASSIC_THEME: MindmapTheme = {
   fontFamily: SHARED_FONT_FAMILY,
   canvas: {
     background: '#FFFFFF',
-    showDots: false,
-    dotColor: '#E5E7EB',
-    dotSpacing: 24,
-    dotRadius: 1.1,
-    dotMinZoom: 0.35,
+    dotColor: '#E2E5EC',
     lodMinZoom: 0.3,
   },
   branchPalette: XMIND_RAINBOW_PALETTE,
@@ -399,11 +409,7 @@ export const XMIND_DARK_THEME: MindmapTheme = {
   fontFamily: SHARED_FONT_FAMILY,
   canvas: {
     background: '#131722',
-    showDots: true,
-    dotColor: '#252C3D',
-    dotSpacing: 26,
-    dotRadius: 1.2,
-    dotMinZoom: 0.35,
+    dotColor: '#273044',
     lodMinZoom: 0.3,
   },
   branchPalette: XMIND_DARK_PALETTE,
@@ -524,11 +530,7 @@ export const MINIMAL_ELEGANT_THEME: MindmapTheme = {
   fontFamily: SHARED_FONT_FAMILY,
   canvas: {
     background: '#FAFBFD',
-    showDots: true,
-    dotColor: '#E5E9F0',
-    dotSpacing: 28,
-    dotRadius: 1.0,
-    dotMinZoom: 0.4,
+    dotColor: '#E1E6EF',
     lodMinZoom: 0.3,
   },
   branchPalette: MINIMAL_ELEGANT_PALETTE,
@@ -668,4 +670,19 @@ export function resolveNodeFillColor(
   if (style.fillMode === 'branch') return branchColor.main;
   if (style.fillMode === 'branch-soft') return branchColor.soft;
   return style.backgroundColor;
+}
+
+/**
+ * Resolves the shared canvas dot-grid specification for any theme,
+ * ensuring consistent spacing/radius/minZoom while honoring each theme's dot color.
+ */
+export function resolveCanvasDotGrid(theme: MindmapTheme): CanvasDotGridSpec {
+  return {
+    color:
+      theme.canvas.dotColor ??
+      (theme.isDark ? SHARED_CANVAS_DOT_GRID.darkColor : SHARED_CANVAS_DOT_GRID.lightColor),
+    spacing: theme.canvas.dotSpacing ?? SHARED_CANVAS_DOT_GRID.spacing,
+    radius: theme.canvas.dotRadius ?? SHARED_CANVAS_DOT_GRID.radius,
+    minZoom: theme.canvas.dotMinZoom ?? SHARED_CANVAS_DOT_GRID.minZoom,
+  };
 }

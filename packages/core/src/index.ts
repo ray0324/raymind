@@ -4,6 +4,7 @@ export * from './text-measurer';
 export * from './spatial-index';
 export * from './layout';
 export * from './animator';
+export * from './dot-grid';
 export * from './renderer';
 export * from './editor-overlay';
 export * from './engine';

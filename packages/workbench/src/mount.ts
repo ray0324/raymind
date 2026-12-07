@@ -40,6 +40,8 @@ export interface WorkbenchHandle {
   setTheme(themeName: string): void;
   setLayoutMode(mode: LayoutMode): void;
   setEdgeStyle(style: EdgeStyle): void;
+  setShowGrid(visible: boolean): void;
+  toggleGrid(): boolean;
   toggleOutline(force?: boolean): void;
   newDocument(): void;
   openAnyDocument(): Promise<void>;
@@ -56,7 +58,14 @@ export interface WorkbenchHandle {
 const DEFAULT_DOC_STORAGE_KEY = 'default-mindmap';
 const THEME_PREF_KEY = 'mindmap-studio-theme';
 const EDGE_STYLE_PREF_KEY = 'mindmap-studio-edge-style';
-const DRAG_MODE_PREF_KEY = 'mindmap-studio-drag-mode';
+const SHOW_GRID_PREF_KEY = 'mindmap-studio-show-grid';
+
+const STRUCTURE_TRIGGER_SVGS: Record<LayoutMode, string> = {
+  right:
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M8 12c3 0 4-6 10-6" /><path d="M8 12c3 0 4 6 10 6" /></svg>',
+  mindmap:
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M12 12c2 0 2.5-5.5 6.5-5.5" /><path d="M12 12c2 0 2.5 5.5 6.5 5.5" /><path d="M12 12c-2 0-2.5-5.5-6.5-5.5" /><path d="M12 12c-2 0-2.5 5.5-6.5 5.5" /></svg>',
+};
 
 const IMPORT_CONFIG: Record<ImportFormat, { accept: string; filters: FileFilter[] }> = {
   xmind: { accept: '.xmind', filters: [{ name: 'XMind', extensions: ['xmind'] }] },
@@ -118,16 +127,24 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const outlinePanel = q<HTMLElement>('#outline-panel');
   const outlineBody = q<HTMLElement>('#outline-body');
   const selectTheme = q<HTMLSelectElement>('#select-theme');
-  const selectLayout = q<HTMLSelectElement>('#select-layout');
-  const selectEdgeStyle = q<HTMLSelectElement>('#select-edge-style');
   const selectPreset = q<HTMLSelectElement>('#select-preset');
   const saveStatusEl = q<HTMLElement>('#save-status');
+  const leftToolDock = q<HTMLElement>('#left-tool-dock');
   const btnUndo = q<HTMLButtonElement>('#btn-undo');
   const btnRedo = q<HTMLButtonElement>('#btn-redo');
+  const btnStructureMenu = q<HTMLButtonElement>('#btn-structure-menu');
+  const btnToggleGrid = q<HTMLButtonElement>('#btn-toggle-grid');
+  const structureTriggerIcon = q<HTMLElement>('#structure-trigger-icon');
+  const structurePopover = q<HTMLElement>('#structure-popover');
+  const layoutOptionBtns = Array.from(
+    structurePopover.querySelectorAll<HTMLButtonElement>('button[data-layout-mode]')
+  );
+  const edgeStyleOptionBtns = Array.from(
+    structurePopover.querySelectorAll<HTMLButtonElement>('button[data-edge-style]')
+  );
   const btnToggleOutline = q<HTMLElement>('#btn-toggle-outline');
   const btnCloseOutline = q<HTMLElement>('#btn-close-outline');
-  const btnModePan = q<HTMLElement>('#btn-mode-pan');
-  const btnModeSelect = q<HTMLElement>('#btn-mode-select');
+  const btnModePan = q<HTMLButtonElement>('#btn-mode-pan');
   const btnZoomIn = q<HTMLElement>('#btn-zoom-in');
   const btnZoomOut = q<HTMLElement>('#btn-zoom-out');
   const btnFitView = q<HTMLElement>('#btn-fit-view');
@@ -151,12 +168,9 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const saved = await host.loadDocument(docStorageKey);
   const initialTree = saved?.tree ?? createArchitectureSample();
 
-  const savedDragMode: CanvasDragMode =
-    host.getPreference(DRAG_MODE_PREF_KEY) === 'select' ? 'select' : 'pan';
   const savedEdgeStyle: EdgeStyle =
     host.getPreference(EDGE_STYLE_PREF_KEY) === 'orthogonal' ? 'orthogonal' : 'curve';
-
-  selectEdgeStyle.value = savedEdgeStyle;
+  const savedShowGrid = host.getPreference(SHOW_GRID_PREF_KEY) !== 'false';
 
   const doc = new MindmapDocument(initialTree);
   const engine = new MindmapEngine({
@@ -165,9 +179,37 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     theme: initialTheme,
     layoutMode: 'mindmap',
     edgeStyle: savedEdgeStyle,
-    dragMode: savedDragMode,
+    showGrid: savedShowGrid,
+    dragMode: 'select',
     clipboard: host.clipboard,
   });
+
+  const syncStructureUI = (mode: LayoutMode) => {
+    structureTriggerIcon.innerHTML = STRUCTURE_TRIGGER_SVGS[mode];
+    for (const btn of layoutOptionBtns) {
+      const active = btn.dataset.layoutMode === mode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+  };
+
+  const syncEdgeStyleUI = (style: EdgeStyle) => {
+    for (const btn of edgeStyleOptionBtns) {
+      const active = btn.dataset.edgeStyle === style;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+  };
+
+  const syncGridButtonUI = (visible: boolean) => {
+    btnToggleGrid.classList.toggle('active', visible);
+    btnToggleGrid.setAttribute('aria-pressed', String(visible));
+    btnToggleGrid.title = visible ? '隐藏网格点' : '显示网格点';
+  };
+
+  syncStructureUI(engine.getLayoutMode());
+  syncEdgeStyleUI(engine.getEdgeStyle());
+  syncGridButtonUI(engine.getShowGrid());
 
   new MinimapController(minimapCanvas, engine);
   const outline = new OutlineViewController(outlinePanel, outlineBody, doc, engine);
@@ -242,15 +284,27 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   };
 
   const setLayoutMode = (mode: LayoutMode) => {
-    selectLayout.value = mode;
+    syncStructureUI(mode);
     engine.setLayoutMode(mode);
     engine.fitView(true);
   };
 
   const setEdgeStyle = (style: EdgeStyle) => {
-    selectEdgeStyle.value = style;
+    syncEdgeStyleUI(style);
     engine.setEdgeStyle(style);
     host.setPreference(EDGE_STYLE_PREF_KEY, style);
+  };
+
+  const setShowGrid = (visible: boolean) => {
+    syncGridButtonUI(visible);
+    engine.setShowGrid(visible);
+    host.setPreference(SHOW_GRID_PREF_KEY, String(visible));
+  };
+
+  const toggleGrid = (): boolean => {
+    const next = !engine.getShowGrid();
+    setShowGrid(next);
+    return next;
   };
 
   const toggleOutline = (force?: boolean) => {
@@ -440,12 +494,41 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     }
   };
 
-  // Toolbar bindings
-  btnUndo.addEventListener('click', () => doc.undo());
-  btnRedo.addEventListener('click', () => doc.redo());
+  // Toolbar & bottom-left vertical rail bindings
+  btnUndo.addEventListener('click', () => {
+    doc.undo();
+    btnUndo.blur();
+    engine.container.focus({ preventScroll: true });
+  });
+  btnRedo.addEventListener('click', () => {
+    doc.redo();
+    btnRedo.blur();
+    engine.container.focus({ preventScroll: true });
+  });
+  btnToggleGrid.addEventListener('click', () => {
+    toggleGrid();
+    btnToggleGrid.blur();
+    engine.container.focus({ preventScroll: true });
+  });
+  engine.on('gridVisibilityChange', ({ visible }) => {
+    syncGridButtonUI(visible);
+    host.setPreference(SHOW_GRID_PREF_KEY, String(visible));
+  });
   selectTheme.addEventListener('change', () => setTheme(selectTheme.value));
-  selectLayout.addEventListener('change', () => setLayoutMode(selectLayout.value as LayoutMode));
-  selectEdgeStyle.addEventListener('change', () => setEdgeStyle(selectEdgeStyle.value as EdgeStyle));
+
+  for (const btn of layoutOptionBtns) {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.layoutMode as LayoutMode | undefined;
+      if (mode) setLayoutMode(mode);
+    });
+  }
+
+  for (const btn of edgeStyleOptionBtns) {
+    btn.addEventListener('click', () => {
+      const style = btn.dataset.edgeStyle as EdgeStyle | undefined;
+      if (style) setEdgeStyle(style);
+    });
+  }
 
   selectPreset.addEventListener('change', () => {
     const val = selectPreset.value;
@@ -467,27 +550,53 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     onVisibilityChange: (open) => nodePopover.setSuppressed(open),
   });
 
-  // Drag mode toggle (Pan vs Select)
-  const syncDragModeButtons = (mode: CanvasDragMode) => {
-    btnModePan.classList.toggle('active', mode === 'pan');
-    btnModeSelect.classList.toggle('active', mode === 'select');
-    host.setPreference(DRAG_MODE_PREF_KEY, mode);
+  // Pan mode toggle (active = pan-only mode, inactive = select mode)
+  const syncPanModeButton = (mode: CanvasDragMode) => {
+    const isPan = mode === 'pan';
+    btnModePan.classList.toggle('active', isPan);
+    btnModePan.setAttribute('aria-pressed', String(isPan));
+    btnModePan.title = isPan
+      ? '平移模式已开启（仅可平移）· 点击或按 Space 切回选择模式'
+      : '平移模式 (H) · 选中后仅可平移，选择模式下按住 Space+拖拽也可临时平移';
   };
-  syncDragModeButtons(engine.getDragMode());
-  btnModePan.addEventListener('click', () => engine.setDragMode('pan'));
-  btnModeSelect.addEventListener('click', () => engine.setDragMode('select'));
-  engine.on('dragModeChange', ({ mode }) => syncDragModeButtons(mode));
+  syncPanModeButton(engine.getDragMode());
+  btnModePan.addEventListener('click', () => {
+    const next: CanvasDragMode = engine.getDragMode() === 'pan' ? 'select' : 'pan';
+    engine.setDragMode(next);
+    btnModePan.blur();
+    engine.container.focus({ preventScroll: true });
+  });
+  engine.on('dragModeChange', ({ mode }) => syncPanModeButton(mode));
 
   // Zoom controls
   btnZoomIn.addEventListener('click', () => engine.setZoom(engine.camera.zoom * 1.2, true));
   btnZoomOut.addEventListener('click', () => engine.setZoom(engine.camera.zoom / 1.2, true));
   btnFitView.addEventListener('click', () => engine.fitView(true));
 
-  // Dropdown menus
+  // Dropdown & structure popover menus
+  const setStructurePopoverOpen = (open: boolean) => {
+    structurePopover.classList.toggle('open', open);
+    btnStructureMenu.classList.toggle('active', open);
+    btnStructureMenu.setAttribute('aria-expanded', String(open));
+  };
+
   const closeMenus = () => {
     importMenu.classList.remove('open');
     exportMenu.classList.remove('open');
+    setStructurePopoverOpen(false);
   };
+
+  btnStructureMenu.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = !structurePopover.classList.contains('open');
+    closeMenus();
+    if (open) setStructurePopoverOpen(true);
+    btnStructureMenu.blur();
+  });
+
+  structurePopover.addEventListener('click', (e) => e.stopPropagation());
+  structurePopover.addEventListener('pointerdown', (e) => e.stopPropagation());
+  leftToolDock.addEventListener('pointerdown', (e) => e.stopPropagation());
 
   btnImportMenu.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -504,7 +613,22 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   });
 
   const handleWindowClick = () => closeMenus();
+  const handleWindowPointerDown = (e: PointerEvent) => {
+    if (
+      structurePopover.classList.contains('open') &&
+      !leftToolDock.contains(e.target as Node)
+    ) {
+      setStructurePopoverOpen(false);
+    }
+  };
+  const handleWindowKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && structurePopover.classList.contains('open')) {
+      setStructurePopoverOpen(false);
+    }
+  };
   window.addEventListener('click', handleWindowClick);
+  window.addEventListener('pointerdown', handleWindowPointerDown);
+  window.addEventListener('keydown', handleWindowKeyDown);
 
   importMenu.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-import]');
@@ -558,6 +682,8 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     setTheme,
     setLayoutMode,
     setEdgeStyle,
+    setShowGrid,
+    toggleGrid,
     toggleOutline,
     newDocument,
     openAnyDocument,
@@ -570,6 +696,8 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     exportFile,
     destroy: () => {
       window.removeEventListener('click', handleWindowClick);
+      window.removeEventListener('pointerdown', handleWindowPointerDown);
+      window.removeEventListener('keydown', handleWindowKeyDown);
       container.removeEventListener('dragover', handleDragOver);
       container.removeEventListener('drop', handleDrop);
       engine.destroy();

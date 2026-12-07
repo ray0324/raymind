@@ -89,6 +89,14 @@ export class NodePopoverController {
         this.scheduleSync(true);
       }
     });
+    this.engine.on('dragModeChange', ({ mode }) => {
+      if (mode === 'pan') {
+        this.activePanel = null;
+        this.hide();
+      } else {
+        this.scheduleSync(true);
+      }
+    });
 
     this.doc.subscribe(() => this.scheduleSync(true));
 
@@ -149,6 +157,7 @@ export class NodePopoverController {
   private updatePosition(): void {
     if (
       this.suppressedByContextMenu ||
+      this.engine.getDragMode() === 'pan' ||
       this.engine.isInteracting() ||
       this.selectedIds.length === 0
     ) {

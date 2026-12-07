@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { CLASSIC_THEME, XMIND_CLASSIC_THEME } from '@mindmap/theme';
+import {
+  CLASSIC_THEME,
+  MINDMAP_THEMES,
+  SHARED_CANVAS_DOT_GRID,
+  XMIND_CLASSIC_THEME,
+  resolveCanvasDotGrid,
+} from '@mindmap/theme';
 import {
   Camera,
+  DotGridLayer,
   LayoutEngine,
   SpatialIndex,
   TextMeasurer,
@@ -235,5 +242,35 @@ describe('@mindmap/core', () => {
     const tight = computeOrthogonalEdgeGeometry({ startX: 0, startY: 0, endX: 60, endY: 4 }, 10);
     expect(tight.radius).toBe(4);
     expect(tight.arcStartY).toBe(0);
+  });
+
+  it('Shared DotGridLayer & resolveCanvasDotGrid work consistently across all themes', () => {
+    for (const theme of MINDMAP_THEMES) {
+      const spec = resolveCanvasDotGrid(theme);
+      expect(spec.color).toMatch(/^#/);
+      expect(spec.spacing).toBe(SHARED_CANVAS_DOT_GRID.spacing);
+      expect(spec.radius).toBe(SHARED_CANVAS_DOT_GRID.radius);
+      expect(spec.minZoom).toBe(SHARED_CANVAS_DOT_GRID.minZoom);
+    }
+
+    // Fallback dotColor when a custom theme omits dotColor
+    const customLight = {
+      ...CLASSIC_THEME,
+      isDark: false,
+      canvas: { background: '#FFFFFF', lodMinZoom: 0.3 },
+    };
+    const customDark = {
+      ...CLASSIC_THEME,
+      isDark: true,
+      canvas: { background: '#0F172A', lodMinZoom: 0.3 },
+    };
+    expect(resolveCanvasDotGrid(customLight).color).toBe(SHARED_CANVAS_DOT_GRID.lightColor);
+    expect(resolveCanvasDotGrid(customDark).color).toBe(SHARED_CANVAS_DOT_GRID.darkColor);
+
+    const grid = new DotGridLayer(true);
+    expect(grid.isVisible()).toBe(true);
+    expect(grid.setVisible(true)).toBe(false);
+    expect(grid.setVisible(false)).toBe(true);
+    expect(grid.isVisible()).toBe(false);
   });
 });

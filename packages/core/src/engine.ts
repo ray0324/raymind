@@ -31,6 +31,8 @@ export interface MindmapEngineOptions {
   layoutMode?: LayoutMode;
   edgeStyle?: EdgeStyle;
   dragMode?: CanvasDragMode;
+  /** Whether the shared background dot grid is visible (applies across all themes, defaults to true) */
+  showGrid?: boolean;
   /** Optional host clipboard adapter (e.g. Tauri clipboard plugin on desktop) */
   clipboard?: ClipboardAdapter;
 }
@@ -50,6 +52,7 @@ export interface MindmapEngineEvents {
   layoutChange: { layout: LayoutResult };
   themeChange: { theme: MindmapTheme };
   edgeStyleChange: { style: EdgeStyle };
+  gridVisibilityChange: { visible: boolean };
   dragModeChange: { mode: CanvasDragMode };
   contextMenu: ContextMenuEventPayload;
   interactionChange: { active: boolean };
@@ -108,10 +111,11 @@ export class MindmapEngine {
   private doc: MindmapDocumentAdapter;
   private theme: MindmapTheme;
   private edgeStyle: EdgeStyle;
+  private showGrid: boolean;
   private layout: LayoutResult;
 
   // Interaction states
-  private dragMode: CanvasDragMode = 'pan';
+  private dragMode: CanvasDragMode = 'select';
   private selectedIds = new Set<NodeId>();
   private hoveredId: NodeId | null = null;
   private hoveredToggleId: NodeId | null = null;
@@ -120,7 +124,6 @@ export class MindmapEngine {
   private isSpacePressed = false;
   private spaceUsedForPan = false;
   private isPanning = false;
-  private pendingCanvasPan: { startScreen: Point; moved: boolean } | null = null;
   private panLastScreen: Point = { x: 0, y: 0 };
   private editingDraftOriginalText: string | null = null;
   private suppressNextDocChange = false;
@@ -158,7 +161,8 @@ export class MindmapEngine {
     this.doc = options.document;
     this.theme = options.theme ?? CLASSIC_THEME;
     this.edgeStyle = options.edgeStyle ?? 'curve';
-    this.dragMode = options.dragMode ?? 'pan';
+    this.showGrid = options.showGrid ?? true;
+    this.dragMode = options.dragMode ?? 'select';
     this.clipboard = options.clipboard ?? null;
 
     // Ensure container acts as positioned host
@@ -185,7 +189,7 @@ export class MindmapEngine {
     );
     this.spatialIndex = new SpatialIndex();
     this.animator = new Animator();
-    this.renderer = new ThreeLayerRenderer(this.container, this.theme, this.edgeStyle);
+    this.renderer = new ThreeLayerRenderer(this.container, this.theme, this.edgeStyle, this.showGrid);
     this.renderer.resize(this.camera.viewportWidth, this.camera.viewportHeight, dpr);
 
     this.editor = new EditorOverlay(this.container, this.theme, {
@@ -200,8 +204,10 @@ export class MindmapEngine {
     this.metrics.totalNodes = this.layout.nodes.size;
     this.metrics.lastLayoutMs = this.layout.layoutMs;
 
-    // Select root & fit view initially
-    this.selectedIds.add(this.layout.rootId);
+    // Select root (in select mode) & fit view initially
+    if (this.dragMode !== 'pan') {
+      this.selectedIds.add(this.layout.rootId);
+    }
     const fit = this.camera.computeFitState(this.layout.contentBBox, 88, 1.05);
     this.camera.setState(fit);
 
@@ -216,7 +222,9 @@ export class MindmapEngine {
       }
       if (ev.kind === 'replace') {
         this.selectedIds.clear();
-        this.selectedIds.add(this.doc.getTree().rootId);
+        if (this.dragMode !== 'pan') {
+          this.selectedIds.add(this.doc.getTree().rootId);
+        }
         this.emit('selectionChange', { selectedIds: Array.from(this.selectedIds) });
         this.fitView(false);
       }
@@ -237,6 +245,7 @@ export class MindmapEngine {
     target.addEventListener('contextmenu', this.handleContextMenu);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.handleWindowBlur);
     this.updateIdleCursor();
 
     // Paint initial frame synchronously so mount/reload has zero blank-frame flash
@@ -319,6 +328,24 @@ export class MindmapEngine {
     this.emit('edgeStyleChange', { style });
   }
 
+  public getShowGrid(): boolean {
+    return this.showGrid;
+  }
+
+  public setShowGrid(visible: boolean): void {
+    if (this.showGrid === visible) return;
+    this.showGrid = visible;
+    this.renderer.setShowGrid(visible);
+    this.requestRender({ grid: true });
+    this.emit('gridVisibilityChange', { visible });
+  }
+
+  public toggleGrid(): boolean {
+    const next = !this.showGrid;
+    this.setShowGrid(next);
+    return next;
+  }
+
   public getDragMode(): CanvasDragMode {
     return this.dragMode;
   }
@@ -326,11 +353,36 @@ export class MindmapEngine {
   public setDragMode(mode: CanvasDragMode): void {
     if (this.dragMode === mode) return;
     this.dragMode = mode;
+
+    if (mode === 'pan') {
+      // Pan-only mode: disallow editing, selection, dragging, and hover highlights
+      if (this.editor.isEditing()) {
+        this.editor.close(true);
+      }
+      const hadInteractiveOverlay = Boolean(this.marquee || this.drag?.active);
+      this.marquee = null;
+      this.drag = null;
+      this.hoveredId = null;
+      this.hoveredToggleId = null;
+      this.isSpacePressed = false;
+      this.spaceUsedForPan = false;
+
+      if (this.selectedIds.size > 0) {
+        this.selectedIds.clear();
+        this.emit('selectionChange', { selectedIds: [] });
+      }
+      if (hadInteractiveOverlay) {
+        this.emit('interactionChange', { active: false });
+      }
+      this.requestRender({ overlay: true });
+    }
+
     this.updateIdleCursor();
     this.emit('dragModeChange', { mode });
   }
 
   public selectNode(id: NodeId, centerIfOffscreen = false): void {
+    if (this.dragMode === 'pan') return;
     if (!this.layout.nodes.has(id)) return;
     this.selectedIds.clear();
     this.selectedIds.add(id);
@@ -342,6 +394,7 @@ export class MindmapEngine {
   }
 
   public startEdit(id: NodeId, selectAll = true): void {
+    if (this.dragMode === 'pan') return;
     const node = this.layout.nodes.get(id);
     if (!node) return;
     this.animator.cancelAll();
@@ -519,6 +572,7 @@ export class MindmapEngine {
   }
 
   public async pasteFromClipboard(targetId?: NodeId): Promise<boolean> {
+    if (this.dragMode === 'pan') return false;
     const destId = targetId ?? this.getPrimarySelectedId() ?? this.layout.rootId;
     if (!destId) return false;
     let text = '';
@@ -657,6 +711,7 @@ export class MindmapEngine {
     target.removeEventListener('contextmenu', this.handleContextMenu);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.handleWindowBlur);
 
     this.editor.destroy();
     this.renderer.destroy();
@@ -683,7 +738,11 @@ export class MindmapEngine {
         selectionChanged = true;
       }
     }
-    if (this.selectedIds.size === 0 && this.layout.nodes.has(this.layout.rootId)) {
+    if (
+      this.dragMode !== 'pan' &&
+      this.selectedIds.size === 0 &&
+      this.layout.nodes.has(this.layout.rootId)
+    ) {
       this.selectedIds.add(this.layout.rootId);
       selectionChanged = true;
     }
@@ -995,17 +1054,19 @@ export class MindmapEngine {
 
   private updateIdleCursor(): void {
     if (this.isPanning || this.drag?.active) return;
-    this.renderer.overlayCanvas.style.cursor = this.isSpacePressed
-      ? 'grab'
-      : this.hoveredToggleId || this.hoveredId
-        ? 'pointer'
-        : this.dragMode === 'select'
-          ? 'crosshair'
-          : 'grab';
+    if (this.dragMode === 'pan' || this.isSpacePressed) {
+      this.renderer.overlayCanvas.style.cursor = 'grab';
+      return;
+    }
+    this.renderer.overlayCanvas.style.cursor =
+      this.hoveredToggleId || this.hoveredId ? 'pointer' : 'default';
   }
 
   private handleContextMenu = (e: MouseEvent): void => {
     e.preventDefault();
+    if (this.dragMode === 'pan') {
+      return;
+    }
     if (this.editor.isEditing()) {
       this.editor.close(true);
     }
@@ -1087,8 +1148,11 @@ export class MindmapEngine {
       return;
     }
 
-    // Panning via Space + Left click or Middle click (works in both pan & select modes)
-    if (this.isSpacePressed || e.button === 1) {
+    // Panning via:
+    //  1) Pan-only mode (left click anywhere on canvas or nodes pans immediately, zero selection/editing)
+    //  2) Temporary pan in Select mode (Space + Left drag — does NOT activate the pan button)
+    //  3) Middle mouse button drag
+    if (e.button === 1 || (e.button === 0 && (this.dragMode === 'pan' || this.isSpacePressed))) {
       this.isPanning = true;
       if (this.isSpacePressed) this.spaceUsedForPan = true;
       this.panLastScreen = screen;
@@ -1142,47 +1206,23 @@ export class MindmapEngine {
       return;
     }
 
-    // 3. Empty canvas click/drag:
-    //    - In 'select' mode (or holding Shift/Cmd in 'pan' mode) -> Marquee multi-select
-    //    - In default 'pan' mode -> Drag pans canvas; plain click (<3px) deselects
-    const wantMarquee = this.dragMode === 'select' || e.shiftKey || e.metaKey;
-    if (wantMarquee) {
-      if (!e.shiftKey && !e.metaKey) {
-        this.selectedIds.clear();
-        this.emit('selectionChange', { selectedIds: [] });
-      }
-      this.marquee = {
-        startWorld: world,
-        currentWorld: world,
-        rect: { minX: world.x, minY: world.y, maxX: world.x, maxY: world.y },
-      };
-      this.emit('interactionChange', { active: true });
-      this.requestRender({ overlay: true });
-    } else {
-      this.pendingCanvasPan = { startScreen: screen, moved: false };
-      this.panLastScreen = screen;
+    // 3. Empty canvas click/drag in Select mode -> Marquee multi-select (plain click clears selection)
+    if (!e.shiftKey && !e.metaKey) {
+      this.selectedIds.clear();
+      this.emit('selectionChange', { selectedIds: [] });
     }
+    this.marquee = {
+      startWorld: world,
+      currentWorld: world,
+      rect: { minX: world.x, minY: world.y, maxX: world.x, maxY: world.y },
+    };
+    this.emit('interactionChange', { active: true });
+    this.requestRender({ overlay: true });
   };
 
   private handlePointerMove = (e: PointerEvent): void => {
     const screen = this.getLocalScreenPoint(e);
     const world = this.camera.screenToWorld(screen.x, screen.y);
-
-    // Promote blank-canvas left drag past 3px into smooth canvas pan
-    if (this.pendingCanvasPan && !this.isPanning) {
-      const dist = Math.hypot(
-        screen.x - this.pendingCanvasPan.startScreen.x,
-        screen.y - this.pendingCanvasPan.startScreen.y
-      );
-      if (dist >= 3) {
-        this.pendingCanvasPan.moved = true;
-        this.isPanning = true;
-        this.renderer.overlayCanvas.style.cursor = 'grabbing';
-        this.emit('interactionChange', { active: true });
-      } else {
-        return;
-      }
-    }
 
     // Active Pan
     if (this.isPanning) {
@@ -1232,13 +1272,21 @@ export class MindmapEngine {
       return;
     }
 
-    // Hover feedback (only when pointer is inside container)
+    // Hover feedback (disabled in pan-only mode / temporary Space pan / outside container)
     if (
+      this.dragMode === 'pan' ||
+      this.isSpacePressed ||
       screen.x < 0 ||
       screen.y < 0 ||
       screen.x > this.camera.viewportWidth ||
       screen.y > this.camera.viewportHeight
     ) {
+      if (this.hoveredId !== null || this.hoveredToggleId !== null) {
+        this.hoveredId = null;
+        this.hoveredToggleId = null;
+        this.updateIdleCursor();
+        this.requestRender({ overlay: true });
+      }
       return;
     }
 
@@ -1256,16 +1304,6 @@ export class MindmapEngine {
   };
 
   private handlePointerUp = (): void => {
-    if (this.pendingCanvasPan) {
-      const wasPlainClick = !this.pendingCanvasPan.moved;
-      this.pendingCanvasPan = null;
-      if (wasPlainClick && this.selectedIds.size > 0) {
-        this.selectedIds.clear();
-        this.emit('selectionChange', { selectedIds: [] });
-        this.requestRender({ overlay: true });
-      }
-    }
-
     if (this.isPanning) {
       this.isPanning = false;
       this.updateIdleCursor();
@@ -1303,6 +1341,7 @@ export class MindmapEngine {
   };
 
   private handleDoubleClick = (e: MouseEvent): void => {
+    if (this.dragMode === 'pan' || this.isSpacePressed) return;
     const screen = this.getLocalScreenPoint(e);
     const world = this.camera.screenToWorld(screen.x, screen.y);
     const hit = this.spatialIndex.hitTestNode(world.x, world.y);
@@ -1444,9 +1483,21 @@ export class MindmapEngine {
 
   // ==================== Keyboard Shortcuts & Spatial Navigation ====================
 
+  private handleWindowBlur = (): void => {
+    if (this.isSpacePressed || this.spaceUsedForPan) {
+      this.isSpacePressed = false;
+      this.spaceUsedForPan = false;
+      this.updateIdleCursor();
+    }
+  };
+
   private handleKeyUp = (e: KeyboardEvent): void => {
     if (e.code === 'Space') {
-      const shouldStartEdit = this.isSpacePressed && !this.spaceUsedForPan && !this.editor.isEditing();
+      const shouldStartEdit =
+        this.dragMode === 'select' &&
+        this.isSpacePressed &&
+        !this.spaceUsedForPan &&
+        !this.editor.isEditing();
       this.isSpacePressed = false;
       this.spaceUsedForPan = false;
       this.updateIdleCursor();
@@ -1474,11 +1525,66 @@ export class MindmapEngine {
 
     const mod = e.metaKey || e.ctrlKey;
 
-    if (e.code === 'Space' && !e.repeat) {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (e.repeat) {
+        // Holding Space down (rather than a quick tap) counts as temporary pan hold, not tap-to-edit
+        if (this.isSpacePressed) {
+          this.spaceUsedForPan = true;
+        }
+        return;
+      }
+      if (this.dragMode === 'pan') {
+        // In Pan-only mode, tapping Space switches back to Select mode
+        this.setDragMode('select');
+        return;
+      }
+      // In Select mode, holding Space temporarily pans on drag without activating the pan icon
       this.isSpacePressed = true;
       this.spaceUsedForPan = false;
+      if (this.hoveredId !== null || this.hoveredToggleId !== null) {
+        this.hoveredId = null;
+        this.hoveredToggleId = null;
+        this.requestRender({ overlay: true });
+      }
       this.renderer.overlayCanvas.style.cursor = 'grab';
+      return;
+    }
+
+    // Fit View & Zoom shortcuts remain available in both modes (pure camera navigation)
+    if ((mod && e.key === '0') || (e.shiftKey && e.key === '!')) {
       e.preventDefault();
+      this.fitView(true);
+      return;
+    }
+    if (mod && (e.key === '=' || e.key === '+')) {
+      e.preventDefault();
+      this.setZoom(this.camera.zoom * 1.2, true);
+      return;
+    }
+    if (mod && e.key === '-') {
+      e.preventDefault();
+      this.setZoom(this.camera.zoom / 1.2, true);
+      return;
+    }
+
+    // Mode switches: H = pan mode, V = select mode
+    if (!mod && !e.altKey && !e.shiftKey) {
+      const key = e.key.toLowerCase();
+      if (key === 'h') {
+        e.preventDefault();
+        this.setDragMode('pan');
+        return;
+      }
+      if (key === 'v') {
+        e.preventDefault();
+        this.setDragMode('select');
+        return;
+      }
+    }
+
+    // Pan-only mode (or temporary Space-pan): disallow all selection, clipboard, and editing shortcuts
+    if (this.dragMode === 'pan' || this.isSpacePressed) {
       return;
     }
 
@@ -1502,25 +1608,6 @@ export class MindmapEngine {
     if (mod && e.key === '/') {
       e.preventDefault();
       this.toggleCollapseSelected();
-      return;
-    }
-
-    // Fit View: Cmd/Ctrl + 0 or Shift + 1
-    if ((mod && e.key === '0') || (e.shiftKey && e.key === '!')) {
-      e.preventDefault();
-      this.fitView(true);
-      return;
-    }
-
-    // Zoom in/out: Cmd/Ctrl + = / -
-    if (mod && (e.key === '=' || e.key === '+')) {
-      e.preventDefault();
-      this.setZoom(this.camera.zoom * 1.2, true);
-      return;
-    }
-    if (mod && e.key === '-') {
-      e.preventDefault();
-      this.setZoom(this.camera.zoom / 1.2, true);
       return;
     }
 
@@ -1548,21 +1635,6 @@ export class MindmapEngine {
       e.preventDefault();
       void this.pasteFromClipboard();
       return;
-    }
-
-    // Mode switches: H = pan hand mode, V = marquee select mode
-    if (!mod && !e.altKey && !e.shiftKey) {
-      const key = e.key.toLowerCase();
-      if (key === 'h') {
-        e.preventDefault();
-        this.setDragMode('pan');
-        return;
-      }
-      if (key === 'v') {
-        e.preventDefault();
-        this.setDragMode('select');
-        return;
-      }
     }
 
     // Tab: add child node; Shift+Tab: insert parent node
