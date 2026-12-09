@@ -15,7 +15,7 @@ import {
   type NodeId,
   type PriorityLevel,
 } from '@mindmap/core';
-import { resolveNodeFillColor, type MindmapTheme } from '@mindmap/theme';
+import { resolveNodeFillColor, type ColorMode, type MindmapTheme } from '@mindmap/theme';
 import { strFromU8, unzipSync } from 'fflate';
 import { createNodeId } from './document';
 
@@ -788,6 +788,7 @@ export const MINDMAP_FILE_SCHEMA_VERSION = 1 as const;
 export interface MindmapFileMeta {
   title?: string;
   theme?: string;
+  colorMode?: ColorMode;
   solidAccent?: string;
   layoutMode?: 'mindmap' | 'right';
   edgeStyle?: EdgeStyle;

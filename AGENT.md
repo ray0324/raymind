@@ -86,13 +86,12 @@
   3. `apps/desktop/src-tauri/src/lib.rs` 同步更新 `ALLOWED_READ_EXTS` / `ALLOWED_WRITE_EXTS` 白名单（以及必要时的原生菜单项）
   4. `apps/desktop/src-tauri/tauri.conf.json` 按需更新 `bundle.fileAssociations`
 
-### 3.6 主题命名与去品牌化规范
-- 当前 5 套内置主题标识及中文显示名：
-  - `classic-light`（`CLASSIC_THEME` / **经典**，默认主题）
-  - `minimal-elegant`（`MINIMAL_ELEGANT_THEME` / **流光**）
-  - `solid-color`（`SOLID_THEME` / `createSolidTheme` / **纯色**，单色纯色主题，可在流光 7 色 `SOLID_ACCENT_PRESETS` 间动态切换并持久化 `mindmap-studio-solid-accent`）
-  - `xmind-classic`（`XMIND_CLASSIC_THEME` / **彩虹**）
-  - `xmind-dark`（`XMIND_DARK_THEME` / **暗夜**）
+### 3.6 主题命名、深浅模式解耦与去品牌化规范
+- 亮色/暗色外观模式（`ColorMode = 'light' | 'dark'`，持久化键 `mindmap-studio-color-mode`）已与视觉风格正交解耦，每套主题均内置亮/暗双变体且保持零几何偏移：
+  - `classic-light`（`CLASSIC_THEME` / `CLASSIC_DARK_THEME` / **经典**，默认主题）
+  - `minimal-elegant`（`MINIMAL_ELEGANT_THEME` / `MINIMAL_ELEGANT_DARK_THEME` / **流光**）
+  - `xmind-classic`（`XMIND_CLASSIC_THEME` / `XMIND_CLASSIC_DARK_THEME` / **彩虹**；旧版 `xmind-dark` 通过 `normalizeThemeSelection` 自动迁移至 `xmind-classic` + `dark`）
+  - `solid-color`（`SOLID_THEME` / `createSolidTheme` / **纯色**，与多彩主题严格互斥，支持在流光 7 色 `SOLID_ACCENT_PRESETS` 间切换并持久化 `mindmap-studio-solid-accent`）
 - 新增或修改主题默认值/背景色时，需同步检查：
   - `packages/theme/src/index.ts`
   - `packages/workbench/src/template.ts` 与 `packages/workbench/src/mount.ts`

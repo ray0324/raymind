@@ -20,6 +20,8 @@ import {
   SOLID_THEME_NAME,
   getSolidAccentPreset,
   getThemeByName,
+  normalizeThemeSelection,
+  type ColorMode,
   type MindmapTheme,
 } from '@mindmap/theme';
 import { ContextMenuController } from './context-menu';
@@ -43,8 +45,10 @@ export interface WorkbenchHandle {
   readonly engine: MindmapEngine;
   readonly doc: MindmapDocument;
   readonly host: PlatformHost;
-  setTheme(themeName: string, solidAccent?: string): void;
+  setTheme(themeName: string, solidAccent?: string, colorMode?: ColorMode): void;
   setSolidAccent(accentKey: string): void;
+  setColorMode(mode: ColorMode): void;
+  toggleColorMode(): ColorMode;
   setLayoutMode(mode: LayoutMode): void;
   setEdgeStyle(style: EdgeStyle): void;
   setEdgeProfile(profile: EdgeProfile): void;
@@ -65,10 +69,18 @@ export interface WorkbenchHandle {
 
 const DEFAULT_DOC_STORAGE_KEY = 'default-mindmap';
 const THEME_PREF_KEY = 'mindmap-studio-theme';
+const COLOR_MODE_PREF_KEY = 'mindmap-studio-color-mode';
 const SOLID_ACCENT_PREF_KEY = 'mindmap-studio-solid-accent';
 const EDGE_STYLE_PREF_KEY = 'mindmap-studio-edge-style';
 const EDGE_PROFILE_PREF_KEY = 'mindmap-studio-edge-profile';
 const SHOW_GRID_PREF_KEY = 'mindmap-studio-show-grid';
+
+const COLOR_MODE_SVGS: Record<ColorMode, string> = {
+  light:
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.7 6.7 0 0 0 9.8 9.8Z" /></svg>',
+  dark:
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2.2" /><path d="M12 19.8V22" /><path d="m4.93 4.93 1.56 1.56" /><path d="m17.51 17.51 1.56 1.56" /><path d="M2 12h2.2" /><path d="M19.8 12H22" /><path d="m6.49 17.51-1.56 1.56" /><path d="m19.07 4.93-1.56 1.56" /></svg>',
+};
 
 const STRUCTURE_TRIGGER_SVGS: Record<LayoutMode, string> = {
   right:
@@ -110,12 +122,17 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const { container, host } = options;
   const docStorageKey = options.storageKey ?? DEFAULT_DOC_STORAGE_KEY;
 
-  // Apply persisted theme synchronously BEFORE async storage load to eliminate reload flash
-  const savedThemeName = host.getPreference(THEME_PREF_KEY) ?? 'classic-light';
+  // Apply persisted theme & color mode synchronously BEFORE async storage load to eliminate reload flash
+  const normalizedInit = normalizeThemeSelection(
+    host.getPreference(THEME_PREF_KEY),
+    host.getPreference(COLOR_MODE_PREF_KEY)
+  );
+  let currentThemeName = normalizedInit.themeName;
+  let currentColorMode: ColorMode = normalizedInit.colorMode;
   let currentSolidAccent = getSolidAccentPreset(
     host.getPreference(SOLID_ACCENT_PREF_KEY) ?? undefined
   ).key;
-  const initialTheme = getThemeByName(savedThemeName, currentSolidAccent);
+  const initialTheme = getThemeByName(currentThemeName, currentSolidAccent, currentColorMode);
   applyUiThemeMode(initialTheme);
 
   // Respect desktop frameless window safe area when provided by host
@@ -139,19 +156,6 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const minimapCanvas = q<HTMLCanvasElement>('#minimap-canvas');
   const outlinePanel = q<HTMLElement>('#outline-panel');
   const outlineBody = q<HTMLElement>('#outline-body');
-  const btnThemeMenu = q<HTMLButtonElement>('#btn-theme-menu');
-  const themeAccentDot = q<HTMLElement>('#theme-accent-dot');
-  const themeLabelEl = q<HTMLElement>('#theme-label');
-  const themeMenu = q<HTMLElement>('#theme-menu');
-  const themeMenuSolidDot = q<HTMLElement>('#theme-menu-solid-dot');
-  const solidAccentSection = q<HTMLElement>('#solid-accent-section');
-  const solidAccentNameEl = q<HTMLElement>('#solid-accent-name');
-  const themeOptionBtns = Array.from(
-    themeMenu.querySelectorAll<HTMLButtonElement>('button[data-theme]')
-  );
-  const solidSwatchBtns = Array.from(
-    themeMenu.querySelectorAll<HTMLButtonElement>('button[data-solid-accent]')
-  );
   const btnPresetMenu = q<HTMLButtonElement>('#btn-preset-menu');
   const presetLabelEl = q<HTMLElement>('#preset-label');
   const presetMenu = q<HTMLElement>('#preset-menu');
@@ -163,9 +167,21 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const btnUndo = q<HTMLButtonElement>('#btn-undo');
   const btnRedo = q<HTMLButtonElement>('#btn-redo');
   const btnStructureMenu = q<HTMLButtonElement>('#btn-structure-menu');
+  const btnThemeMenu = q<HTMLButtonElement>('#btn-theme-menu');
+  const themeRailDot = q<HTMLElement>('#theme-rail-dot');
   const btnToggleGrid = q<HTMLButtonElement>('#btn-toggle-grid');
+  const btnToggleColorMode = q<HTMLButtonElement>('#btn-toggle-color-mode');
+  const colorModeIcon = q<HTMLElement>('#color-mode-icon');
   const structureTriggerIcon = q<HTMLElement>('#structure-trigger-icon');
   const structurePopover = q<HTMLElement>('#structure-popover');
+  const themePopover = q<HTMLElement>('#theme-popover');
+  const solidAccentStatusEl = q<HTMLElement>('#solid-accent-status');
+  const themeOptionBtns = Array.from(
+    themePopover.querySelectorAll<HTMLButtonElement>('button[data-theme]')
+  );
+  const solidSwatchBtns = Array.from(
+    themePopover.querySelectorAll<HTMLButtonElement>('button[data-solid-accent]')
+  );
   const layoutOptionBtns = Array.from(
     structurePopover.querySelectorAll<HTMLButtonElement>('button[data-layout-mode]')
   );
@@ -196,28 +212,49 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const hudRenderMs = q<HTMLElement>('#hud-render-ms');
   const hudLayoutMs = q<HTMLElement>('#hud-layout-ms');
 
+  const syncColorModeUI = (mode: ColorMode) => {
+    const isDark = mode === 'dark';
+    colorModeIcon.innerHTML = COLOR_MODE_SVGS[mode];
+    btnToggleColorMode.classList.toggle('active', isDark);
+    btnToggleColorMode.setAttribute('aria-pressed', String(isDark));
+    btnToggleColorMode.title = isDark ? '切换到浅色模式' : '切换到暗色模式';
+  };
+
   const syncThemeUI = (theme: MindmapTheme) => {
     const isSolid = theme.name === SOLID_THEME_NAME;
-    const preset = getSolidAccentPreset(theme.accentKey ?? currentSolidAccent);
+    const isDark = Boolean(theme.isDark);
+    const activePreset = getSolidAccentPreset(theme.accentKey ?? currentSolidAccent);
+    const activeSolidColor = isDark ? activePreset.darkToken.main : activePreset.token.main;
 
-    themeLabelEl.textContent = `主题：${theme.label}`;
-    themeAccentDot.classList.toggle('hidden', !isSolid);
-    themeAccentDot.style.background = preset.token.main;
-    btnThemeMenu.title = isSolid
-      ? `切换视觉主题（当前：纯色 · ${preset.label}）`
-      : '切换视觉主题';
-    themeMenuSolidDot.style.background = preset.token.main;
-    solidAccentNameEl.textContent = preset.label;
-    solidAccentSection.classList.toggle('is-solid-active', isSolid);
-
-    for (const btn of themeOptionBtns) {
-      btn.classList.toggle('active', btn.dataset.theme === theme.name);
+    // Rail indicator dot appears ONLY when solid-color theme is active
+    themeRailDot.classList.toggle('hidden', !isSolid);
+    if (isSolid) {
+      themeRailDot.style.background = activeSolidColor;
     }
-    for (const btn of solidSwatchBtns) {
-      const active = btn.dataset.solidAccent === preset.key;
+    btnThemeMenu.title = isSolid
+      ? `主题与配色（当前：纯色 · ${activePreset.label}）`
+      : `主题与配色（当前：${theme.label}）`;
+
+    // Strictly mutually exclusive: either one multi-color theme card OR one solid swatch is active
+    for (const btn of themeOptionBtns) {
+      const active = !isSolid && btn.dataset.theme === theme.name;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     }
+
+    solidAccentStatusEl.textContent = isSolid ? activePreset.label : '单色连线';
+    solidAccentStatusEl.classList.toggle('is-active', isSolid);
+
+    for (const btn of solidSwatchBtns) {
+      const preset = getSolidAccentPreset(btn.dataset.solidAccent);
+      const swatchColor = isDark ? preset.darkToken.main : preset.token.main;
+      btn.style.setProperty('--swatch-color', swatchColor);
+      const active = isSolid && btn.dataset.solidAccent === activePreset.key;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+
+    syncColorModeUI(isDark ? 'dark' : 'light');
   };
   syncThemeUI(initialTheme);
 
@@ -343,20 +380,34 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   });
 
   // Shared imperative controllers (also exposed on WorkbenchHandle for desktop native menu bar!)
-  const setTheme = (themeName: string, solidAccent?: string) => {
+  const setTheme = (themeName: string, solidAccent?: string, colorMode?: ColorMode) => {
+    const normalized = normalizeThemeSelection(themeName, colorMode ?? currentColorMode);
+    currentThemeName = normalized.themeName;
+    currentColorMode = normalized.colorMode;
     if (solidAccent !== undefined) {
       currentSolidAccent = getSolidAccentPreset(solidAccent).key;
       host.setPreference(SOLID_ACCENT_PREF_KEY, currentSolidAccent);
     }
-    const nextTheme = getThemeByName(themeName, currentSolidAccent);
+    const nextTheme = getThemeByName(currentThemeName, currentSolidAccent, currentColorMode);
     syncThemeUI(nextTheme);
     applyUiThemeMode(nextTheme);
     engine.setTheme(nextTheme);
     host.setPreference(THEME_PREF_KEY, nextTheme.name);
+    host.setPreference(COLOR_MODE_PREF_KEY, currentColorMode);
   };
 
   const setSolidAccent = (accentKey: string) => {
-    setTheme(SOLID_THEME_NAME, accentKey);
+    setTheme(SOLID_THEME_NAME, accentKey, currentColorMode);
+  };
+
+  const setColorMode = (mode: ColorMode) => {
+    setTheme(currentThemeName, undefined, mode);
+  };
+
+  const toggleColorMode = (): ColorMode => {
+    const next: ColorMode = currentColorMode === 'dark' ? 'light' : 'dark';
+    setColorMode(next);
+    return next;
   };
 
   const setLayoutMode = (mode: LayoutMode) => {
@@ -422,8 +473,15 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
         const text = await file.text();
         const { tree, meta } = importDocumentEnvelope(text);
         doc.replaceTree(tree, false);
-        if (meta?.theme) setTheme(meta.theme, meta.solidAccent);
-        else if (meta?.solidAccent) setSolidAccent(meta.solidAccent);
+        if (meta?.theme || meta?.colorMode) {
+          const norm = normalizeThemeSelection(
+            meta.theme ?? currentThemeName,
+            meta.colorMode ?? (meta.theme === 'xmind-dark' ? undefined : currentColorMode)
+          );
+          setTheme(norm.themeName, meta.solidAccent, norm.colorMode);
+        } else if (meta?.solidAccent) {
+          setSolidAccent(meta.solidAccent);
+        }
         if (meta?.layoutMode) setLayoutMode(meta.layoutMode);
         if (meta?.edgeStyle) setEdgeStyle(meta.edgeStyle);
         if (meta?.edgeProfile) setEdgeProfile(meta.edgeProfile);
@@ -494,6 +552,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     const json = exportDocumentEnvelope(doc.getTree(), {
       title: rootTitle,
       theme: activeTheme.name,
+      colorMode: currentColorMode,
       solidAccent: activeTheme.name === SOLID_THEME_NAME ? currentSolidAccent : undefined,
       layoutMode: engine.getLayoutMode(),
       edgeStyle: engine.getEdgeStyle(),
@@ -572,6 +631,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
         const json = exportDocumentEnvelope(doc.getTree(), {
           title: rootTitle,
           theme: activeTheme.name,
+          colorMode: currentColorMode,
           solidAccent: activeTheme.name === SOLID_THEME_NAME ? currentSolidAccent : undefined,
           layoutMode: engine.getLayoutMode(),
           edgeStyle: engine.getEdgeStyle(),
@@ -665,35 +725,37 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   btnZoomOut.addEventListener('click', () => engine.setZoom(engine.camera.zoom / 1.2, true));
   btnFitView.addEventListener('click', () => engine.fitView(true));
 
-  // Dropdown & structure popover menus
+  // Dropdown & left-rail popover menus
   const setStructurePopoverOpen = (open: boolean) => {
     structurePopover.classList.toggle('open', open);
     btnStructureMenu.classList.toggle('active', open);
     btnStructureMenu.setAttribute('aria-expanded', String(open));
   };
 
+  const setThemePopoverOpen = (open: boolean) => {
+    themePopover.classList.toggle('open', open);
+    btnThemeMenu.classList.toggle('active', open);
+    btnThemeMenu.setAttribute('aria-expanded', String(open));
+  };
+
   const closeMenus = () => {
-    themeMenu.classList.remove('open');
-    btnThemeMenu.classList.remove('open');
     presetMenu.classList.remove('open');
     btnPresetMenu.classList.remove('open');
     importMenu.classList.remove('open');
     exportMenu.classList.remove('open');
     setStructurePopoverOpen(false);
+    setThemePopoverOpen(false);
   };
 
   btnThemeMenu.addEventListener('click', (e) => {
     e.stopPropagation();
-    const open = !themeMenu.classList.contains('open');
+    const open = !themePopover.classList.contains('open');
     closeMenus();
-    if (open) {
-      themeMenu.classList.add('open');
-      btnThemeMenu.classList.add('open');
-    }
+    if (open) setThemePopoverOpen(true);
     btnThemeMenu.blur();
   });
 
-  themeMenu.addEventListener('click', (e) => {
+  themePopover.addEventListener('click', (e) => {
     e.stopPropagation();
     const swatchBtn = (e.target as HTMLElement).closest<HTMLButtonElement>(
       'button[data-solid-accent]'
@@ -706,15 +768,18 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
 
     const themeBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-theme]');
     if (!themeBtn || !themeBtn.dataset.theme) return;
-    const nextThemeName = themeBtn.dataset.theme;
-    const wasSolid = engine.getTheme().name === SOLID_THEME_NAME;
-    setTheme(nextThemeName);
-    if (nextThemeName === SOLID_THEME_NAME && !wasSolid) {
-      themeBtn.blur();
-      return;
+    setTheme(themeBtn.dataset.theme);
+    themeBtn.blur();
+  });
+  themePopover.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+  btnToggleColorMode.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleColorMode();
+    btnToggleColorMode.blur();
+    if (!themePopover.classList.contains('open') && !structurePopover.classList.contains('open')) {
+      engine.container.focus({ preventScroll: true });
     }
-    closeMenus();
-    engine.container.focus({ preventScroll: true });
   });
 
   btnPresetMenu.addEventListener('click', (e) => {
@@ -776,18 +841,19 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const handleWindowClick = () => closeMenus();
   const handleWindowPointerDown = (e: PointerEvent) => {
     const target = e.target as Node;
-    if (structurePopover.classList.contains('open') && !leftToolDock.contains(target)) {
+    if (
+      (structurePopover.classList.contains('open') || themePopover.classList.contains('open')) &&
+      !leftToolDock.contains(target)
+    ) {
       setStructurePopoverOpen(false);
+      setThemePopoverOpen(false);
     }
     if (
-      (themeMenu.classList.contains('open') ||
-        presetMenu.classList.contains('open') ||
+      (presetMenu.classList.contains('open') ||
         importMenu.classList.contains('open') ||
         exportMenu.classList.contains('open')) &&
       !(e.target as HTMLElement | null)?.closest('.dropdown')
     ) {
-      themeMenu.classList.remove('open');
-      btnThemeMenu.classList.remove('open');
       presetMenu.classList.remove('open');
       btnPresetMenu.classList.remove('open');
       importMenu.classList.remove('open');
@@ -854,6 +920,8 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     host,
     setTheme,
     setSolidAccent,
+    setColorMode,
+    toggleColorMode,
     setLayoutMode,
     setEdgeStyle,
     setEdgeProfile,

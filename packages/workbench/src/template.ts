@@ -8,11 +8,15 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
                 type="button"
                 class="theme-swatch-btn"
                 data-solid-accent="${preset.key}"
-                title="${preset.label}"
-                aria-label="纯色配色：${preset.label}"
+                title="纯色：${preset.label}"
+                aria-label="纯色主题：${preset.label}"
                 aria-pressed="false"
                 style="--swatch-color:${preset.token.main}"
-              ></button>`
+              >
+                <svg class="swatch-check" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3.5 8.5L6.5 11.5L12.5 4.5" />
+                </svg>
+              </button>`
   ).join('');
   return `
     <!-- Top floating toolbar -->
@@ -26,33 +30,6 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
       <div class="toolbar-divider"></div>
 
       <div class="toolbar-group">
-        <div class="dropdown">
-          <button class="tb-select-btn" id="btn-theme-menu" type="button" title="切换视觉主题">
-            <span class="theme-accent-dot hidden" id="theme-accent-dot" aria-hidden="true"></span>
-            <span id="theme-label">主题：经典</span>
-            <span class="tb-caret">▾</span>
-          </button>
-          <div class="dropdown-menu align-left theme-dropdown-menu" id="theme-menu">
-            <button type="button" data-theme="classic-light">主题：经典</button>
-            <button type="button" data-theme="minimal-elegant">主题：流光</button>
-            <button type="button" class="theme-menu-item" data-theme="solid-color">
-              <span>主题：纯色</span>
-              <span class="theme-item-dot" id="theme-menu-solid-dot" aria-hidden="true"></span>
-            </button>
-            <button type="button" data-theme="xmind-classic">主题：彩虹</button>
-            <button type="button" data-theme="xmind-dark">主题：暗夜</button>
-            <div class="theme-menu-divider"></div>
-            <div class="theme-swatch-section" id="solid-accent-section">
-              <div class="theme-swatch-header">
-                <span>纯色配色</span>
-                <span class="theme-swatch-name" id="solid-accent-name">靛蓝</span>
-              </div>
-              <div class="theme-swatch-row" role="group" aria-label="纯色配色">
-                ${solidSwatchesMarkup}
-              </div>
-            </div>
-          </div>
-        </div>
         <div class="dropdown">
           <button class="tb-select-btn" id="btn-preset-menu" type="button" title="数据集与万级性能压测">
             <span id="preset-label">架构演示</span>
@@ -107,7 +84,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
       <section class="canvas-stage" id="canvas-container"></section>
     </main>
 
-    <!-- Bottom-left vertical toolbar (Undo / Redo / Structure & Branch Line) -->
+    <!-- Bottom-left vertical toolbar (Undo / Redo / Structure / Theme / Grid / Color Mode) -->
     <div class="left-tool-dock" id="left-tool-dock">
       <div class="left-tool-rail" role="toolbar" aria-label="快捷工具栏" aria-orientation="vertical">
         <button class="left-rail-btn" id="btn-undo" type="button" title="撤销 (⌘Z)" aria-label="撤销">
@@ -122,6 +99,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
             <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
           </svg>
         </button>
+        <div class="left-rail-sep" aria-hidden="true"></div>
         <button
           class="left-rail-btn"
           id="btn-structure-menu"
@@ -140,6 +118,24 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
               <path d="M12 12c-2 0-2.5 5.5-6.5 5.5" />
             </svg>
           </span>
+        </button>
+        <button
+          class="left-rail-btn"
+          id="btn-theme-menu"
+          type="button"
+          title="主题与配色"
+          aria-label="主题与配色"
+          aria-haspopup="true"
+          aria-expanded="false"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a9 9 0 1 0 0 18h1.2a2.2 2.2 0 0 0 1.6-3.7 2.2 2.2 0 0 1 1.6-3.7H18a3 3 0 0 0 3-3A7.6 7.6 0 0 0 12 3Z" />
+            <circle cx="8" cy="10.5" r="1.1" fill="currentColor" stroke="none" />
+            <circle cx="11.5" cy="7.5" r="1.1" fill="currentColor" stroke="none" />
+            <circle cx="15.5" cy="9" r="1.1" fill="currentColor" stroke="none" />
+            <circle cx="8.5" cy="14.5" r="1.1" fill="currentColor" stroke="none" />
+          </svg>
+          <span class="theme-rail-dot hidden" id="theme-rail-dot" aria-hidden="true"></span>
         </button>
         <button
           class="left-rail-btn active"
@@ -161,6 +157,97 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
             <circle cx="18.5" cy="18.5" r="1.7" />
           </svg>
         </button>
+        <button
+          class="left-rail-btn"
+          id="btn-toggle-color-mode"
+          type="button"
+          title="切换到暗色模式"
+          aria-label="切换浅色/暗色模式"
+          aria-pressed="false"
+        >
+          <span class="color-mode-icon" id="color-mode-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.7 6.7 0 0 0 9.8 9.8Z" />
+            </svg>
+          </span>
+        </button>
+      </div>
+
+      <div class="theme-popover" id="theme-popover" role="dialog" aria-label="主题与配色设置">
+        <div class="structure-section">
+          <div class="structure-section-title">多彩主题</div>
+          <div class="theme-preset-grid" role="group" aria-label="多彩主题选择">
+            <button
+              class="theme-preset-card"
+              type="button"
+              data-theme="classic-light"
+              aria-pressed="false"
+            >
+              <span class="theme-preview theme-preview-classic" aria-hidden="true">
+                <svg width="56" height="34" viewBox="0 0 56 34" fill="none">
+                  <path d="M20 17C26 17 26 8 33 8" stroke="var(--pv-c1)" stroke-width="1.7" stroke-linecap="round" />
+                  <path d="M20 17H33" stroke="var(--pv-c2)" stroke-width="1.7" stroke-linecap="round" />
+                  <path d="M20 17C26 17 26 26 33 26" stroke="var(--pv-c3)" stroke-width="1.7" stroke-linecap="round" />
+                  <rect x="4" y="12" width="16" height="10" rx="3" fill="var(--pv-root)" />
+                  <rect x="33" y="4.5" width="18" height="7" rx="2.5" fill="var(--pv-card)" stroke="var(--pv-c1)" stroke-width="1.2" />
+                  <rect x="33" y="13.5" width="18" height="7" rx="2.5" fill="var(--pv-card)" stroke="var(--pv-c2)" stroke-width="1.2" />
+                  <rect x="33" y="22.5" width="18" height="7" rx="2.5" fill="var(--pv-card)" stroke="var(--pv-c3)" stroke-width="1.2" />
+                </svg>
+              </span>
+              <span class="theme-preset-name">经典</span>
+            </button>
+            <button
+              class="theme-preset-card"
+              type="button"
+              data-theme="minimal-elegant"
+              aria-pressed="false"
+            >
+              <span class="theme-preview theme-preview-minimal" aria-hidden="true">
+                <svg width="56" height="34" viewBox="0 0 56 34" fill="none">
+                  <path d="M20 17C26 17 26 8 33 8" stroke="var(--pv-c1)" stroke-width="1.8" stroke-linecap="round" />
+                  <path d="M20 17H33" stroke="var(--pv-c2)" stroke-width="1.8" stroke-linecap="round" />
+                  <path d="M20 17C26 17 26 26 33 26" stroke="var(--pv-c3)" stroke-width="1.8" stroke-linecap="round" />
+                  <rect x="4" y="12" width="16" height="10" rx="4.5" fill="var(--pv-root)" />
+                  <rect x="33" y="4.5" width="18" height="7" rx="3.2" fill="var(--pv-card)" stroke="var(--pv-c1)" stroke-width="1.2" />
+                  <rect x="33" y="13.5" width="18" height="7" rx="3.2" fill="var(--pv-card)" stroke="var(--pv-c2)" stroke-width="1.2" />
+                  <rect x="33" y="22.5" width="18" height="7" rx="3.2" fill="var(--pv-card)" stroke="var(--pv-c3)" stroke-width="1.2" />
+                </svg>
+              </span>
+              <span class="theme-preset-name">流光</span>
+            </button>
+            <button
+              class="theme-preset-card"
+              type="button"
+              data-theme="xmind-classic"
+              aria-pressed="false"
+            >
+              <span class="theme-preview theme-preview-rainbow" aria-hidden="true">
+                <svg width="56" height="34" viewBox="0 0 56 34" fill="none">
+                  <path d="M20 17C26 17 26 8 33 8" stroke="var(--pv-c1)" stroke-width="1.8" stroke-linecap="round" />
+                  <path d="M20 17H33" stroke="var(--pv-c2)" stroke-width="1.8" stroke-linecap="round" />
+                  <path d="M20 17C26 17 26 26 33 26" stroke="var(--pv-c3)" stroke-width="1.8" stroke-linecap="round" />
+                  <rect x="4" y="12" width="16" height="10" rx="5" fill="var(--pv-root)" />
+                  <rect x="33" y="4.5" width="18" height="7" rx="3.5" fill="var(--pv-fill1)" stroke="var(--pv-c1)" stroke-width="1.2" />
+                  <rect x="33" y="13.5" width="18" height="7" rx="3.5" fill="var(--pv-fill2)" stroke="var(--pv-c2)" stroke-width="1.2" />
+                  <rect x="33" y="22.5" width="18" height="7" rx="3.5" fill="var(--pv-fill3)" stroke="var(--pv-c3)" stroke-width="1.2" />
+                </svg>
+              </span>
+              <span class="theme-preset-name">彩虹</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="theme-popover-divider"></div>
+
+        <div class="structure-section" id="solid-accent-section">
+          <div class="theme-swatch-header">
+            <span class="structure-section-title">纯色主题</span>
+            <span class="theme-swatch-status" id="solid-accent-status">单色连线</span>
+          </div>
+          <div class="theme-swatch-row" role="group" aria-label="纯色主题配色选择">
+            ${solidSwatchesMarkup}
+          </div>
+        </div>
       </div>
 
       <div class="structure-popover" id="structure-popover" role="dialog" aria-label="结构与分支线设置">

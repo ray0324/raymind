@@ -321,6 +321,7 @@ export class MindmapEngine {
   public setTheme(theme: MindmapTheme): void {
     const sameTheme =
       this.theme.name === theme.name &&
+      Boolean(this.theme.isDark) === Boolean(theme.isDark) &&
       this.theme.accentKey === theme.accentKey &&
       this.theme.branchPalette[0]?.main === theme.branchPalette[0]?.main &&
       this.theme.nodes.root.backgroundColor === theme.nodes.root.backgroundColor;

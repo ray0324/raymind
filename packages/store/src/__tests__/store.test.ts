@@ -2,17 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
 import { LayoutEngine, TextMeasurer } from '@mindmap/core';
 import {
+  CLASSIC_DARK_THEME,
   CLASSIC_THEME,
+  MINIMAL_ELEGANT_DARK_THEME,
   MINIMAL_ELEGANT_PALETTE,
   MINIMAL_ELEGANT_THEME,
   SOLID_ACCENT_PRESETS,
   SOLID_THEME,
   SOLID_THEME_NAME,
+  XMIND_CLASSIC_DARK_THEME,
   XMIND_CLASSIC_THEME,
   XMIND_DARK_THEME,
   createSolidTheme,
   getBranchColor,
   getThemeByName,
+  normalizeThemeSelection,
 } from '@mindmap/theme';
 import {
   MINDMAP_FILE_SCHEMA_VERSION,
@@ -387,13 +391,65 @@ describe('@mindmap/store', () => {
     expect(greenSvg).not.toContain('#4F6EF7');
     expect(greenSvg).not.toContain('#E5484D');
 
-    // Envelope serialization preserves solidAccent metadata
+    // Envelope serialization preserves colorMode & solidAccent metadata
     const envelope = exportDocumentEnvelope(tree, {
       theme: SOLID_THEME_NAME,
+      colorMode: 'dark',
       solidAccent: 'sage-emerald',
     });
     const decoded = importDocumentEnvelope(envelope);
     expect(decoded.meta?.theme).toBe(SOLID_THEME_NAME);
+    expect(decoded.meta?.colorMode).toBe('dark');
     expect(decoded.meta?.solidAccent).toBe('sage-emerald');
+  });
+
+  it('Decouples Light/Dark ColorMode across all themes with zero layout geometry shift and migrates legacy xmind-dark', () => {
+    const pairs = [
+      [CLASSIC_THEME, CLASSIC_DARK_THEME],
+      [MINIMAL_ELEGANT_THEME, MINIMAL_ELEGANT_DARK_THEME],
+      [XMIND_CLASSIC_THEME, XMIND_CLASSIC_DARK_THEME],
+      [createSolidTheme('sage-emerald', 'light'), createSolidTheme('sage-emerald', 'dark')],
+    ] as const;
+
+    const tree = importFromMarkdown('# 双模测试\n- 一级分支 A\n  - 叶子 1\n- 一级分支 B');
+    for (const [lightTheme, darkTheme] of pairs) {
+      expect(lightTheme.name).toBe(darkTheme.name);
+      expect(Boolean(lightTheme.isDark)).toBe(false);
+      expect(Boolean(darkTheme.isDark)).toBe(true);
+      expect(lightTheme.layout).toEqual(darkTheme.layout);
+
+      // Zero node coordinate shift when toggling Light <-> Dark
+      const lightLayout = new LayoutEngine(lightTheme, new TextMeasurer()).computeFullLayout(tree);
+      const darkLayout = new LayoutEngine(darkTheme, new TextMeasurer()).computeFullLayout(tree);
+      for (const [id, lNode] of lightLayout.nodes) {
+        const dNode = darkLayout.nodes.get(id)!;
+        expect(dNode.x).toBe(lNode.x);
+        expect(dNode.y).toBe(lNode.y);
+        expect(dNode.width).toBe(lNode.width);
+        expect(dNode.height).toBe(lNode.height);
+      }
+    }
+
+    // Dark solid-color SVG uses the luminous dark variant of the chosen accent
+    const darkGreenSolid = getThemeByName(SOLID_THEME_NAME, 'sage-emerald', 'dark');
+    expect(darkGreenSolid.isDark).toBe(true);
+    expect(darkGreenSolid.nodes.root.backgroundColor).toBe('#2AC4A2');
+    const darkSolidLayout = new LayoutEngine(darkGreenSolid, new TextMeasurer()).computeFullLayout(tree);
+    const darkSolidSvg = exportToSvg(darkSolidLayout, darkGreenSolid, 48, 'curve', 'tapered');
+    expect(darkSolidSvg).toContain('#121621');
+    expect(darkSolidSvg).toContain('#2AC4A2');
+
+    // Legacy 'xmind-dark' migrates cleanly to xmind-classic + dark while preserving backward compatibility
+    expect(normalizeThemeSelection('xmind-dark', null)).toEqual({
+      themeName: 'xmind-classic',
+      colorMode: 'dark',
+    });
+    expect(normalizeThemeSelection('xmind-dark', 'light')).toEqual({
+      themeName: 'xmind-classic',
+      colorMode: 'light',
+    });
+    expect(getThemeByName('classic-light', undefined, 'dark')).toBe(CLASSIC_DARK_THEME);
+    expect(getThemeByName('minimal-elegant', undefined, 'dark')).toBe(MINIMAL_ELEGANT_DARK_THEME);
+    expect(getThemeByName('xmind-classic', undefined, 'dark')).toBe(XMIND_CLASSIC_DARK_THEME);
   });
 });

@@ -8,15 +8,18 @@
     <script>
       (function () {
         var t = localStorage.getItem('mindmap-studio-theme') || 'classic-light';
-        var bg =
-          t === 'xmind-dark'
-            ? '#131722'
-            : t === 'xmind-classic'
-              ? '#FFFFFF'
-              : t === 'minimal-elegant' || t === 'solid-color'
-                ? '#FAFBFD'
-                : '#F5F6F7';
-        document.documentElement.dataset.theme = t === 'xmind-dark' ? 'dark' : 'light';
+        var savedMode = localStorage.getItem('mindmap-studio-color-mode');
+        var isDark = savedMode ? savedMode === 'dark' : t === 'xmind-dark';
+        var bg = isDark
+          ? t === 'minimal-elegant' || t === 'solid-color'
+            ? '#121621'
+            : '#131722'
+          : t === 'xmind-classic'
+            ? '#FFFFFF'
+            : t === 'minimal-elegant' || t === 'solid-color'
+              ? '#FAFBFD'
+              : '#F5F6F7';
+        document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
         document.documentElement.style.setProperty('--bg-canvas', bg);
         document.documentElement.style.background = bg;
       })();

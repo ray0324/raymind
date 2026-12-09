@@ -54,6 +54,8 @@ export const SHARED_CANVAS_DOT_GRID = {
   darkColor: '#273044',
 } as const;
 
+export type ColorMode = 'light' | 'dark';
+
 export interface MindmapTheme {
   readonly name: string;
   readonly label: string;
@@ -636,18 +638,219 @@ export const MINIMAL_ELEGANT_THEME: MindmapTheme = {
   },
 };
 
+export const CLASSIC_DARK_BRANCH_PALETTE: readonly BranchColorToken[] = [
+  { name: 'azure-blue', main: '#5B8CFF', soft: 'rgba(91, 140, 255, 0.16)', border: 'rgba(91, 140, 255, 0.45)' },
+  { name: 'mint-green', main: '#26D09B', soft: 'rgba(38, 208, 155, 0.16)', border: 'rgba(38, 208, 155, 0.45)' },
+  { name: 'amber-orange', main: '#FFA940', soft: 'rgba(255, 169, 64, 0.16)', border: 'rgba(255, 169, 64, 0.45)' },
+  { name: 'coral-red', main: '#FF6B66', soft: 'rgba(255, 107, 102, 0.16)', border: 'rgba(255, 107, 102, 0.45)' },
+  { name: 'violet-purple', main: '#A174FF', soft: 'rgba(161, 116, 255, 0.16)', border: 'rgba(161, 116, 255, 0.45)' },
+  { name: 'cyan-teal', main: '#29C7E0', soft: 'rgba(41, 199, 224, 0.16)', border: 'rgba(41, 199, 224, 0.45)' },
+];
+
+export const MINIMAL_ELEGANT_DARK_PALETTE: readonly BranchColorToken[] = [
+  { name: 'indigo-mist', main: '#6E8BFF', soft: 'rgba(110, 139, 255, 0.16)', border: 'rgba(110, 139, 255, 0.46)' },
+  { name: 'sage-emerald', main: '#2AC4A2', soft: 'rgba(42, 196, 162, 0.16)', border: 'rgba(42, 196, 162, 0.46)' },
+  { name: 'warm-ochre', main: '#F4A259', soft: 'rgba(244, 162, 89, 0.16)', border: 'rgba(244, 162, 89, 0.46)' },
+  { name: 'plum-rose', main: '#EC6AA8', soft: 'rgba(236, 106, 168, 0.16)', border: 'rgba(236, 106, 168, 0.46)' },
+  { name: 'iris-violet', main: '#A185FF', soft: 'rgba(161, 133, 255, 0.16)', border: 'rgba(161, 133, 255, 0.46)' },
+  { name: 'glacial-cyan', main: '#33B8D4', soft: 'rgba(51, 184, 212, 0.16)', border: 'rgba(51, 184, 212, 0.46)' },
+];
+
+const DARK_PRIORITIES: Record<'P0' | 'P1' | 'P2' | 'P3', PriorityToken> = {
+  P0: { label: 'P0', bg: 'rgba(248, 113, 113, 0.22)', color: '#FCA5A5' },
+  P1: { label: 'P1', bg: 'rgba(251, 191, 36, 0.22)', color: '#FDE68A' },
+  P2: { label: 'P2', bg: 'rgba(96, 165, 250, 0.22)', color: '#93C5FD' },
+  P3: { label: 'P3', bg: 'rgba(148, 163, 184, 0.22)', color: '#CBD5E1' },
+};
+
+/**
+ * Dark appearance variant of CLASSIC_THEME (identical layout geometry for zero-shift switching).
+ */
+export const CLASSIC_DARK_THEME: MindmapTheme = {
+  ...CLASSIC_THEME,
+  isDark: true,
+  canvas: {
+    background: '#131722',
+    dotColor: '#273044',
+    lodMinZoom: 0.3,
+  },
+  branchPalette: CLASSIC_DARK_BRANCH_PALETTE,
+  nodes: {
+    root: {
+      ...CLASSIC_THEME.nodes.root,
+      textColor: '#F8FAFC',
+      backgroundColor: '#2563EB',
+      shadowColor: 'rgba(37, 99, 235, 0.32)',
+    },
+    primary: {
+      ...CLASSIC_THEME.nodes.primary,
+      textColor: '#F1F5F9',
+      backgroundColor: '#1E2433',
+      shadowColor: 'rgba(0, 0, 0, 0.36)',
+    },
+    secondary: {
+      ...CLASSIC_THEME.nodes.secondary,
+      textColor: '#E2E8F0',
+    },
+  },
+  interaction: {
+    ...CLASSIC_THEME.interaction,
+    selectionColor: '#60A5FA',
+    selectionShadow: 'rgba(96, 165, 250, 0.32)',
+    hoverBorderColor: 'rgba(96, 165, 250, 0.55)',
+    marqueeFill: 'rgba(96, 165, 250, 0.14)',
+    marqueeStroke: '#60A5FA',
+    dropIndicatorStroke: '#60A5FA',
+    dropIndicatorFill: 'rgba(96, 165, 250, 0.16)',
+    ghostBg: '#1E2433',
+    ghostTextColor: '#F8FAFC',
+    underlineEditBg: '#1E2433',
+  },
+  collapseBadge: {
+    ...CLASSIC_THEME.collapseBadge,
+    bg: '#1E2433',
+    textColor: '#F1F5F9',
+  },
+  priorities: DARK_PRIORITIES,
+  tag: {
+    ...CLASSIC_THEME.tag,
+    bg: 'rgba(255, 255, 255, 0.10)',
+    color: '#CBD5E1',
+  },
+};
+
+/**
+ * Dark appearance variant of MINIMAL_ELEGANT_THEME (identical layout geometry for zero-shift switching).
+ */
+export const MINIMAL_ELEGANT_DARK_THEME: MindmapTheme = {
+  ...MINIMAL_ELEGANT_THEME,
+  isDark: true,
+  canvas: {
+    background: '#121621',
+    dotColor: '#252E42',
+    lodMinZoom: 0.3,
+  },
+  branchPalette: MINIMAL_ELEGANT_DARK_PALETTE,
+  nodes: {
+    root: {
+      ...MINIMAL_ELEGANT_THEME.nodes.root,
+      textColor: '#FFFFFF',
+      backgroundColor: '#F05E64',
+      shadowColor: 'rgba(240, 94, 100, 0.32)',
+    },
+    primary: {
+      ...MINIMAL_ELEGANT_THEME.nodes.primary,
+      textColor: '#F1F5F9',
+      backgroundColor: '#1B2130',
+      shadowColor: 'rgba(0, 0, 0, 0.36)',
+    },
+    secondary: {
+      ...MINIMAL_ELEGANT_THEME.nodes.secondary,
+      textColor: '#E2E8F0',
+    },
+  },
+  interaction: {
+    ...MINIMAL_ELEGANT_THEME.interaction,
+    selectionColor: '#6E8BFF',
+    selectionShadow: 'rgba(110, 139, 255, 0.30)',
+    hoverBorderColor: 'rgba(110, 139, 255, 0.55)',
+    marqueeFill: 'rgba(110, 139, 255, 0.14)',
+    marqueeStroke: '#6E8BFF',
+    dropIndicatorStroke: '#6E8BFF',
+    dropIndicatorFill: 'rgba(110, 139, 255, 0.16)',
+    ghostBg: '#1B2130',
+    ghostTextColor: '#F8FAFC',
+    underlineEditBg: '#1B2130',
+  },
+  collapseBadge: {
+    ...MINIMAL_ELEGANT_THEME.collapseBadge,
+    bg: '#1B2130',
+    textColor: '#F1F5F9',
+  },
+  priorities: DARK_PRIORITIES,
+  tag: {
+    ...MINIMAL_ELEGANT_THEME.tag,
+    bg: 'rgba(255, 255, 255, 0.10)',
+    color: '#CBD5E1',
+  },
+};
+
+/**
+ * Dark appearance variant of XMIND_CLASSIC_THEME (obsidian canvas + neon-pastel capsules,
+ * identical layout geometry to XMIND_CLASSIC_THEME for zero-shift Light/Dark toggling).
+ */
+export const XMIND_CLASSIC_DARK_THEME: MindmapTheme = {
+  ...XMIND_CLASSIC_THEME,
+  isDark: true,
+  canvas: {
+    background: '#131722',
+    dotColor: '#273044',
+    lodMinZoom: 0.3,
+  },
+  branchPalette: XMIND_DARK_PALETTE,
+  nodes: {
+    root: {
+      ...XMIND_CLASSIC_THEME.nodes.root,
+      borderWidth: 1.5,
+      textColor: '#F8FAFC',
+      backgroundColor: '#2563EB',
+      shadowColor: 'rgba(37, 99, 235, 0.35)',
+    },
+    primary: {
+      ...XMIND_CLASSIC_THEME.nodes.primary,
+      borderWidth: 1.5,
+      textColor: '#F1F5F9',
+      backgroundColor: '#1E2433',
+      fillMode: 'fixed',
+      shadowColor: 'rgba(0, 0, 0, 0.35)',
+    },
+    secondary: {
+      ...XMIND_CLASSIC_THEME.nodes.secondary,
+      textColor: '#E2E8F0',
+      backgroundColor: '#1B2130',
+      fillMode: 'branch-soft',
+    },
+  },
+  interaction: {
+    ...XMIND_CLASSIC_THEME.interaction,
+    selectionColor: '#60A5FA',
+    selectionShadow: 'rgba(96, 165, 250, 0.32)',
+    hoverBorderColor: 'rgba(96, 165, 250, 0.55)',
+    marqueeFill: 'rgba(96, 165, 250, 0.14)',
+    marqueeStroke: '#60A5FA',
+    dropIndicatorStroke: '#60A5FA',
+    dropIndicatorFill: 'rgba(96, 165, 250, 0.16)',
+    ghostBg: '#1E2433',
+    ghostTextColor: '#F8FAFC',
+    underlineEditBg: '#1E2433',
+  },
+  collapseBadge: {
+    ...XMIND_CLASSIC_THEME.collapseBadge,
+    bg: '#1E2433',
+    textColor: '#F1F5F9',
+  },
+  priorities: DARK_PRIORITIES,
+  tag: {
+    ...XMIND_CLASSIC_THEME.tag,
+    bg: 'rgba(255, 255, 255, 0.10)',
+    color: '#CBD5E1',
+  },
+};
+
 export interface SolidAccentPreset {
   readonly key: string;
   readonly label: string;
   readonly rgb: readonly [number, number, number];
   readonly token: BranchColorToken;
+  readonly darkRgb: readonly [number, number, number];
+  readonly darkToken: BranchColorToken;
 }
 
 export const SOLID_THEME_NAME = 'solid-color' as const;
 
 /**
  * Curated solid-color theme accent presets derived directly from MINIMAL_ELEGANT_THEME
- * (root coral crimson + all 6 MINIMAL_ELEGANT_PALETTE hues).
+ * (root coral crimson + all 6 MINIMAL_ELEGANT_PALETTE hues) with matched Light & Dark tokens.
  */
 export const SOLID_ACCENT_PRESETS: readonly SolidAccentPreset[] = [
   {
@@ -655,6 +858,8 @@ export const SOLID_ACCENT_PRESETS: readonly SolidAccentPreset[] = [
     label: '靛蓝',
     rgb: [79, 110, 247],
     token: MINIMAL_ELEGANT_PALETTE[0],
+    darkRgb: [110, 139, 255],
+    darkToken: MINIMAL_ELEGANT_DARK_PALETTE[0],
   },
   {
     key: 'crimson-red',
@@ -666,36 +871,53 @@ export const SOLID_ACCENT_PRESETS: readonly SolidAccentPreset[] = [
       soft: 'rgba(229, 72, 77, 0.08)',
       border: 'rgba(229, 72, 77, 0.34)',
     },
+    darkRgb: [240, 94, 100],
+    darkToken: {
+      name: 'crimson-red',
+      main: '#F05E64',
+      soft: 'rgba(240, 94, 100, 0.16)',
+      border: 'rgba(240, 94, 100, 0.46)',
+    },
   },
   {
     key: 'sage-emerald',
     label: '翠绿',
     rgb: [21, 168, 136],
     token: MINIMAL_ELEGANT_PALETTE[1],
+    darkRgb: [42, 196, 162],
+    darkToken: MINIMAL_ELEGANT_DARK_PALETTE[1],
   },
   {
     key: 'warm-ochre',
     label: '琥珀橙',
     rgb: [232, 139, 56],
     token: MINIMAL_ELEGANT_PALETTE[2],
+    darkRgb: [244, 162, 89],
+    darkToken: MINIMAL_ELEGANT_DARK_PALETTE[2],
   },
   {
     key: 'plum-rose',
     label: '玫红',
     rgb: [217, 70, 143],
     token: MINIMAL_ELEGANT_PALETTE[3],
+    darkRgb: [236, 106, 168],
+    darkToken: MINIMAL_ELEGANT_DARK_PALETTE[3],
   },
   {
     key: 'iris-violet',
     label: '鸢尾紫',
     rgb: [132, 99, 242],
     token: MINIMAL_ELEGANT_PALETTE[4],
+    darkRgb: [161, 133, 255],
+    darkToken: MINIMAL_ELEGANT_DARK_PALETTE[4],
   },
   {
     key: 'glacial-cyan',
     label: '冰川青',
     rgb: [24, 154, 180],
     token: MINIMAL_ELEGANT_PALETTE[5],
+    darkRgb: [51, 184, 212],
+    darkToken: MINIMAL_ELEGANT_DARK_PALETTE[5],
   },
 ];
 
@@ -710,55 +932,63 @@ const solidThemeCache = new Map<string, MindmapTheme>();
 
 /**
  * Monochrome Solid-Color theme ("纯色"):
- * Shares the airy alabaster canvas, crisp floating primary cards, and clean underline leaves
- * of MINIMAL_ELEGANT_THEME, while unifying the root, every branch, edge, underline, badge,
- * and selection highlight under a single user-selectable accent color.
+ * Shares the airy canvas, crisp floating primary cards, and clean underline leaves
+ * of MINIMAL_ELEGANT_THEME (in both Light and Dark appearances), while unifying the root,
+ * every branch, edge, underline, badge, and selection highlight under a single accent color.
  */
-export function createSolidTheme(accentKey?: string): MindmapTheme {
+export function createSolidTheme(
+  accentKey?: string,
+  colorMode: ColorMode = 'light'
+): MindmapTheme {
   const preset = getSolidAccentPreset(accentKey);
-  const cached = solidThemeCache.get(preset.key);
+  const cacheKey = `${colorMode}:${preset.key}`;
+  const cached = solidThemeCache.get(cacheKey);
   if (cached) return cached;
 
-  const [r, g, b] = preset.rgb;
+  const isDark = colorMode === 'dark';
+  const base = isDark ? MINIMAL_ELEGANT_DARK_THEME : MINIMAL_ELEGANT_THEME;
+  const activeToken = isDark ? preset.darkToken : preset.token;
+  const [r, g, b] = isDark ? preset.darkRgb : preset.rgb;
   const rgba = (alpha: number) => `rgba(${r}, ${g}, ${b}, ${alpha})`;
 
   const theme: MindmapTheme = {
-    ...MINIMAL_ELEGANT_THEME,
+    ...base,
     name: SOLID_THEME_NAME,
     label: '纯色',
     accentKey: preset.key,
-    branchPalette: [preset.token],
+    isDark,
+    branchPalette: [activeToken],
     nodes: {
       root: {
-        ...MINIMAL_ELEGANT_THEME.nodes.root,
-        backgroundColor: preset.token.main,
-        shadowColor: rgba(0.24),
+        ...base.nodes.root,
+        backgroundColor: activeToken.main,
+        shadowColor: rgba(isDark ? 0.34 : 0.24),
       },
       primary: {
-        ...MINIMAL_ELEGANT_THEME.nodes.primary,
+        ...base.nodes.primary,
         borderWidth: 1.35,
       },
       secondary: {
-        ...MINIMAL_ELEGANT_THEME.nodes.secondary,
+        ...base.nodes.secondary,
       },
     },
     interaction: {
-      ...MINIMAL_ELEGANT_THEME.interaction,
-      selectionColor: preset.token.main,
-      selectionShadow: rgba(0.2),
-      hoverBorderColor: rgba(0.45),
-      marqueeFill: rgba(0.08),
-      marqueeStroke: preset.token.main,
-      dropIndicatorStroke: preset.token.main,
-      dropIndicatorFill: rgba(0.1),
+      ...base.interaction,
+      selectionColor: activeToken.main,
+      selectionShadow: rgba(isDark ? 0.32 : 0.2),
+      hoverBorderColor: rgba(isDark ? 0.55 : 0.45),
+      marqueeFill: rgba(isDark ? 0.14 : 0.08),
+      marqueeStroke: activeToken.main,
+      dropIndicatorStroke: activeToken.main,
+      dropIndicatorFill: rgba(isDark ? 0.16 : 0.1),
     },
   };
 
-  solidThemeCache.set(preset.key, theme);
+  solidThemeCache.set(cacheKey, theme);
   return theme;
 }
 
-export const SOLID_THEME: MindmapTheme = createSolidTheme(DEFAULT_SOLID_ACCENT_KEY);
+export const SOLID_THEME: MindmapTheme = createSolidTheme(DEFAULT_SOLID_ACCENT_KEY, 'light');
 
 export const MINDMAP_THEMES: readonly MindmapTheme[] = [
   CLASSIC_THEME,
@@ -768,9 +998,54 @@ export const MINDMAP_THEMES: readonly MindmapTheme[] = [
   XMIND_DARK_THEME,
 ];
 
-export function getThemeByName(name: string, solidAccentKey?: string): MindmapTheme {
+/**
+ * Normalizes persisted theme name & color mode, migrating legacy `'xmind-dark'`
+ * preferences/files cleanly to `{ themeName: 'xmind-classic', colorMode: 'dark' }`.
+ */
+export function normalizeThemeSelection(
+  themeName?: string | null,
+  colorMode?: ColorMode | string | null
+): { themeName: string; colorMode: ColorMode } {
+  const explicitMode: ColorMode | null =
+    colorMode === 'dark' ? 'dark' : colorMode === 'light' ? 'light' : null;
+  if (themeName === 'xmind-dark') {
+    return {
+      themeName: XMIND_CLASSIC_THEME.name,
+      colorMode: explicitMode ?? 'dark',
+    };
+  }
+  const validNames = new Set([
+    CLASSIC_THEME.name,
+    MINIMAL_ELEGANT_THEME.name,
+    XMIND_CLASSIC_THEME.name,
+    SOLID_THEME_NAME,
+  ]);
+  return {
+    themeName: themeName && validNames.has(themeName) ? themeName : CLASSIC_THEME.name,
+    colorMode: explicitMode ?? 'light',
+  };
+}
+
+export function getThemeByName(
+  name: string,
+  solidAccentKey?: string,
+  colorMode?: ColorMode
+): MindmapTheme {
+  if (colorMode !== undefined) {
+    if (name === SOLID_THEME_NAME) {
+      return createSolidTheme(solidAccentKey, colorMode);
+    }
+    if (name === MINIMAL_ELEGANT_THEME.name) {
+      return colorMode === 'dark' ? MINIMAL_ELEGANT_DARK_THEME : MINIMAL_ELEGANT_THEME;
+    }
+    if (name === XMIND_CLASSIC_THEME.name || name === XMIND_DARK_THEME.name) {
+      return colorMode === 'dark' ? XMIND_CLASSIC_DARK_THEME : XMIND_CLASSIC_THEME;
+    }
+    return colorMode === 'dark' ? CLASSIC_DARK_THEME : CLASSIC_THEME;
+  }
+
   if (name === SOLID_THEME_NAME) {
-    return createSolidTheme(solidAccentKey);
+    return createSolidTheme(solidAccentKey, 'light');
   }
   return MINDMAP_THEMES.find((t) => t.name === name) ?? CLASSIC_THEME;
 }
