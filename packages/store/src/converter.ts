@@ -788,6 +788,7 @@ export const MINDMAP_FILE_SCHEMA_VERSION = 1 as const;
 export interface MindmapFileMeta {
   title?: string;
   theme?: string;
+  solidAccent?: string;
   layoutMode?: 'mindmap' | 'right';
   edgeStyle?: EdgeStyle;
   edgeProfile?: EdgeProfile;

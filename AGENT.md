@@ -87,9 +87,10 @@
   4. `apps/desktop/src-tauri/tauri.conf.json` 按需更新 `bundle.fileAssociations`
 
 ### 3.6 主题命名与去品牌化规范
-- 当前 4 套内置主题标识及中文显示名：
+- 当前 5 套内置主题标识及中文显示名：
   - `classic-light`（`CLASSIC_THEME` / **经典**，默认主题）
   - `minimal-elegant`（`MINIMAL_ELEGANT_THEME` / **流光**）
+  - `solid-color`（`SOLID_THEME` / `createSolidTheme` / **纯色**，单色纯色主题，可在流光 7 色 `SOLID_ACCENT_PRESETS` 间动态切换并持久化 `mindmap-studio-solid-accent`）
   - `xmind-classic`（`XMIND_CLASSIC_THEME` / **彩虹**）
   - `xmind-dark`（`XMIND_DARK_THEME` / **暗夜**）
 - 新增或修改主题默认值/背景色时，需同步检查：

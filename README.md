@@ -4,7 +4,7 @@
 
 ## Monorepo 结构
 
-- [`packages/theme`](packages/theme/README.md) (`@mindmap/theme`)：多套视觉主题（经典 / 流光 / 彩虹 / 暗夜）Design Token、6 色彩虹分支色板、层级排版与连线规范。
+- [`packages/theme`](packages/theme/README.md) (`@mindmap/theme`)：多套视觉主题（经典 / 流光 / 纯色 / 彩虹 / 暗夜）Design Token、分支色板与可切换纯色色板、层级排版与连线规范。
 - [`packages/core`](packages/core/README.md) (`@mindmap/core`)：零框架依赖的无限画布渲染与交互内核：
   - `Camera`：世界/屏幕坐标矩阵变换、10%～400% 光标中心缩放、Retina 多屏 DPR 自适应与 `fitView`
   - `TextMeasurer`：离屏 Canvas 中英文混排自动换行测量与 LRU 缓存

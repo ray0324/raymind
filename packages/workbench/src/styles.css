@@ -244,6 +244,105 @@ body,
   font-weight: 500;
 }
 
+.theme-accent-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+
+.theme-accent-dot.hidden {
+  display: none;
+}
+
+.dropdown-menu.theme-dropdown-menu {
+  min-width: 218px;
+}
+
+.dropdown-menu button.theme-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.theme-item-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+
+.theme-menu-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 6px;
+}
+
+.theme-swatch-section {
+  padding: 5px 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  opacity: 0.88;
+  transition: opacity 0.14s ease;
+}
+
+.theme-swatch-section.is-solid-active,
+.theme-swatch-section:hover {
+  opacity: 1;
+}
+
+.theme-swatch-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.theme-swatch-name {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.theme-swatch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 2px 1px;
+}
+
+.dropdown-menu .theme-swatch-btn {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--swatch-color);
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.dropdown-menu .theme-swatch-btn:hover {
+  background: var(--swatch-color);
+  color: inherit;
+  transform: scale(1.14);
+  box-shadow: 0 0 0 2px var(--surface-solid), 0 0 0 3.5px var(--swatch-color);
+}
+
+.dropdown-menu .theme-swatch-btn.active {
+  background: var(--swatch-color);
+  color: inherit;
+  transform: scale(1.06);
+  box-shadow: 0 0 0 2px var(--surface-solid), 0 0 0 4px var(--swatch-color);
+}
+
 /* Main workspace */
 .workspace {
   flex: 1;
@@ -670,8 +769,7 @@ body.outline-open .perf-hud {
 }
 
 .zoom-btn.fit {
-  font-size: 12px;
-  padding: 0 8px;
+  padding: 0;
 }
 
 .zoom-label {

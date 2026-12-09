@@ -16,7 +16,12 @@ import {
   importFromMarkdown,
   importFromXmind,
 } from '@mindmap/store';
-import { getThemeByName, type MindmapTheme } from '@mindmap/theme';
+import {
+  SOLID_THEME_NAME,
+  getSolidAccentPreset,
+  getThemeByName,
+  type MindmapTheme,
+} from '@mindmap/theme';
 import { ContextMenuController } from './context-menu';
 import { MinimapController } from './minimap';
 import { NodePopoverController } from './node-popover';
@@ -38,7 +43,8 @@ export interface WorkbenchHandle {
   readonly engine: MindmapEngine;
   readonly doc: MindmapDocument;
   readonly host: PlatformHost;
-  setTheme(themeName: string): void;
+  setTheme(themeName: string, solidAccent?: string): void;
+  setSolidAccent(accentKey: string): void;
   setLayoutMode(mode: LayoutMode): void;
   setEdgeStyle(style: EdgeStyle): void;
   setEdgeProfile(profile: EdgeProfile): void;
@@ -59,6 +65,7 @@ export interface WorkbenchHandle {
 
 const DEFAULT_DOC_STORAGE_KEY = 'default-mindmap';
 const THEME_PREF_KEY = 'mindmap-studio-theme';
+const SOLID_ACCENT_PREF_KEY = 'mindmap-studio-solid-accent';
 const EDGE_STYLE_PREF_KEY = 'mindmap-studio-edge-style';
 const EDGE_PROFILE_PREF_KEY = 'mindmap-studio-edge-profile';
 const SHOW_GRID_PREF_KEY = 'mindmap-studio-show-grid';
@@ -105,7 +112,10 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
 
   // Apply persisted theme synchronously BEFORE async storage load to eliminate reload flash
   const savedThemeName = host.getPreference(THEME_PREF_KEY) ?? 'classic-light';
-  const initialTheme = getThemeByName(savedThemeName);
+  let currentSolidAccent = getSolidAccentPreset(
+    host.getPreference(SOLID_ACCENT_PREF_KEY) ?? undefined
+  ).key;
+  const initialTheme = getThemeByName(savedThemeName, currentSolidAccent);
   applyUiThemeMode(initialTheme);
 
   // Respect desktop frameless window safe area when provided by host
@@ -130,10 +140,17 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const outlinePanel = q<HTMLElement>('#outline-panel');
   const outlineBody = q<HTMLElement>('#outline-body');
   const btnThemeMenu = q<HTMLButtonElement>('#btn-theme-menu');
+  const themeAccentDot = q<HTMLElement>('#theme-accent-dot');
   const themeLabelEl = q<HTMLElement>('#theme-label');
   const themeMenu = q<HTMLElement>('#theme-menu');
+  const themeMenuSolidDot = q<HTMLElement>('#theme-menu-solid-dot');
+  const solidAccentSection = q<HTMLElement>('#solid-accent-section');
+  const solidAccentNameEl = q<HTMLElement>('#solid-accent-name');
   const themeOptionBtns = Array.from(
     themeMenu.querySelectorAll<HTMLButtonElement>('button[data-theme]')
+  );
+  const solidSwatchBtns = Array.from(
+    themeMenu.querySelectorAll<HTMLButtonElement>('button[data-solid-accent]')
   );
   const btnPresetMenu = q<HTMLButtonElement>('#btn-preset-menu');
   const presetLabelEl = q<HTMLElement>('#preset-label');
@@ -180,9 +197,26 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const hudLayoutMs = q<HTMLElement>('#hud-layout-ms');
 
   const syncThemeUI = (theme: MindmapTheme) => {
+    const isSolid = theme.name === SOLID_THEME_NAME;
+    const preset = getSolidAccentPreset(theme.accentKey ?? currentSolidAccent);
+
     themeLabelEl.textContent = `主题：${theme.label}`;
+    themeAccentDot.classList.toggle('hidden', !isSolid);
+    themeAccentDot.style.background = preset.token.main;
+    btnThemeMenu.title = isSolid
+      ? `切换视觉主题（当前：纯色 · ${preset.label}）`
+      : '切换视觉主题';
+    themeMenuSolidDot.style.background = preset.token.main;
+    solidAccentNameEl.textContent = preset.label;
+    solidAccentSection.classList.toggle('is-solid-active', isSolid);
+
     for (const btn of themeOptionBtns) {
       btn.classList.toggle('active', btn.dataset.theme === theme.name);
+    }
+    for (const btn of solidSwatchBtns) {
+      const active = btn.dataset.solidAccent === preset.key;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     }
   };
   syncThemeUI(initialTheme);
@@ -309,12 +343,20 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   });
 
   // Shared imperative controllers (also exposed on WorkbenchHandle for desktop native menu bar!)
-  const setTheme = (themeName: string) => {
-    const nextTheme = getThemeByName(themeName);
+  const setTheme = (themeName: string, solidAccent?: string) => {
+    if (solidAccent !== undefined) {
+      currentSolidAccent = getSolidAccentPreset(solidAccent).key;
+      host.setPreference(SOLID_ACCENT_PREF_KEY, currentSolidAccent);
+    }
+    const nextTheme = getThemeByName(themeName, currentSolidAccent);
     syncThemeUI(nextTheme);
     applyUiThemeMode(nextTheme);
     engine.setTheme(nextTheme);
     host.setPreference(THEME_PREF_KEY, nextTheme.name);
+  };
+
+  const setSolidAccent = (accentKey: string) => {
+    setTheme(SOLID_THEME_NAME, accentKey);
   };
 
   const setLayoutMode = (mode: LayoutMode) => {
@@ -380,7 +422,8 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
         const text = await file.text();
         const { tree, meta } = importDocumentEnvelope(text);
         doc.replaceTree(tree, false);
-        if (meta?.theme) setTheme(meta.theme);
+        if (meta?.theme) setTheme(meta.theme, meta.solidAccent);
+        else if (meta?.solidAccent) setSolidAccent(meta.solidAccent);
         if (meta?.layoutMode) setLayoutMode(meta.layoutMode);
         if (meta?.edgeStyle) setEdgeStyle(meta.edgeStyle);
         if (meta?.edgeProfile) setEdgeProfile(meta.edgeProfile);
@@ -447,9 +490,11 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     const rootTitle = (doc.getNode(doc.getTree().rootId)?.text?.trim() || 'mindmap')
       .replace(/[\\/:*?"<>|\n]/g, '_')
       .slice(0, 48);
+    const activeTheme = engine.getTheme();
     const json = exportDocumentEnvelope(doc.getTree(), {
       title: rootTitle,
-      theme: engine.getTheme().name,
+      theme: activeTheme.name,
+      solidAccent: activeTheme.name === SOLID_THEME_NAME ? currentSolidAccent : undefined,
       layoutMode: engine.getLayoutMode(),
       edgeStyle: engine.getEdgeStyle(),
       edgeProfile: engine.getEdgeProfile(),
@@ -523,9 +568,11 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
         ]);
         if (ok) showToast('已导出 Markdown 大纲');
       } else if (format === 'json') {
+        const activeTheme = engine.getTheme();
         const json = exportDocumentEnvelope(doc.getTree(), {
           title: rootTitle,
-          theme: engine.getTheme().name,
+          theme: activeTheme.name,
+          solidAccent: activeTheme.name === SOLID_THEME_NAME ? currentSolidAccent : undefined,
           layoutMode: engine.getLayoutMode(),
           edgeStyle: engine.getEdgeStyle(),
           edgeProfile: engine.getEdgeProfile(),
@@ -647,10 +694,25 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   });
 
   themeMenu.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-theme]');
-    if (!btn || !btn.dataset.theme) return;
     e.stopPropagation();
-    setTheme(btn.dataset.theme);
+    const swatchBtn = (e.target as HTMLElement).closest<HTMLButtonElement>(
+      'button[data-solid-accent]'
+    );
+    if (swatchBtn?.dataset.solidAccent) {
+      setSolidAccent(swatchBtn.dataset.solidAccent);
+      swatchBtn.blur();
+      return;
+    }
+
+    const themeBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-theme]');
+    if (!themeBtn || !themeBtn.dataset.theme) return;
+    const nextThemeName = themeBtn.dataset.theme;
+    const wasSolid = engine.getTheme().name === SOLID_THEME_NAME;
+    setTheme(nextThemeName);
+    if (nextThemeName === SOLID_THEME_NAME && !wasSolid) {
+      themeBtn.blur();
+      return;
+    }
     closeMenus();
     engine.container.focus({ preventScroll: true });
   });
@@ -791,6 +853,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     doc,
     host,
     setTheme,
+    setSolidAccent,
     setLayoutMode,
     setEdgeStyle,
     setEdgeProfile,

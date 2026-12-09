@@ -57,6 +57,8 @@ export const SHARED_CANVAS_DOT_GRID = {
 export interface MindmapTheme {
   readonly name: string;
   readonly label: string;
+  /** Optional variant key for parameterized themes (e.g. solid-color accent preset) */
+  readonly accentKey?: string;
   readonly isDark?: boolean;
   readonly fontFamily: string;
   readonly canvas: {
@@ -634,14 +636,142 @@ export const MINIMAL_ELEGANT_THEME: MindmapTheme = {
   },
 };
 
+export interface SolidAccentPreset {
+  readonly key: string;
+  readonly label: string;
+  readonly rgb: readonly [number, number, number];
+  readonly token: BranchColorToken;
+}
+
+export const SOLID_THEME_NAME = 'solid-color' as const;
+
+/**
+ * Curated solid-color theme accent presets derived directly from MINIMAL_ELEGANT_THEME
+ * (root coral crimson + all 6 MINIMAL_ELEGANT_PALETTE hues).
+ */
+export const SOLID_ACCENT_PRESETS: readonly SolidAccentPreset[] = [
+  {
+    key: 'indigo-mist',
+    label: '靛蓝',
+    rgb: [79, 110, 247],
+    token: MINIMAL_ELEGANT_PALETTE[0],
+  },
+  {
+    key: 'crimson-red',
+    label: '绯红',
+    rgb: [229, 72, 77],
+    token: {
+      name: 'crimson-red',
+      main: '#E5484D',
+      soft: 'rgba(229, 72, 77, 0.08)',
+      border: 'rgba(229, 72, 77, 0.34)',
+    },
+  },
+  {
+    key: 'sage-emerald',
+    label: '翠绿',
+    rgb: [21, 168, 136],
+    token: MINIMAL_ELEGANT_PALETTE[1],
+  },
+  {
+    key: 'warm-ochre',
+    label: '琥珀橙',
+    rgb: [232, 139, 56],
+    token: MINIMAL_ELEGANT_PALETTE[2],
+  },
+  {
+    key: 'plum-rose',
+    label: '玫红',
+    rgb: [217, 70, 143],
+    token: MINIMAL_ELEGANT_PALETTE[3],
+  },
+  {
+    key: 'iris-violet',
+    label: '鸢尾紫',
+    rgb: [132, 99, 242],
+    token: MINIMAL_ELEGANT_PALETTE[4],
+  },
+  {
+    key: 'glacial-cyan',
+    label: '冰川青',
+    rgb: [24, 154, 180],
+    token: MINIMAL_ELEGANT_PALETTE[5],
+  },
+];
+
+export const DEFAULT_SOLID_ACCENT_KEY = SOLID_ACCENT_PRESETS[0].key;
+
+export function getSolidAccentPreset(key?: string): SolidAccentPreset {
+  if (!key) return SOLID_ACCENT_PRESETS[0];
+  return SOLID_ACCENT_PRESETS.find((p) => p.key === key) ?? SOLID_ACCENT_PRESETS[0];
+}
+
+const solidThemeCache = new Map<string, MindmapTheme>();
+
+/**
+ * Monochrome Solid-Color theme ("纯色"):
+ * Shares the airy alabaster canvas, crisp floating primary cards, and clean underline leaves
+ * of MINIMAL_ELEGANT_THEME, while unifying the root, every branch, edge, underline, badge,
+ * and selection highlight under a single user-selectable accent color.
+ */
+export function createSolidTheme(accentKey?: string): MindmapTheme {
+  const preset = getSolidAccentPreset(accentKey);
+  const cached = solidThemeCache.get(preset.key);
+  if (cached) return cached;
+
+  const [r, g, b] = preset.rgb;
+  const rgba = (alpha: number) => `rgba(${r}, ${g}, ${b}, ${alpha})`;
+
+  const theme: MindmapTheme = {
+    ...MINIMAL_ELEGANT_THEME,
+    name: SOLID_THEME_NAME,
+    label: '纯色',
+    accentKey: preset.key,
+    branchPalette: [preset.token],
+    nodes: {
+      root: {
+        ...MINIMAL_ELEGANT_THEME.nodes.root,
+        backgroundColor: preset.token.main,
+        shadowColor: rgba(0.24),
+      },
+      primary: {
+        ...MINIMAL_ELEGANT_THEME.nodes.primary,
+        borderWidth: 1.35,
+      },
+      secondary: {
+        ...MINIMAL_ELEGANT_THEME.nodes.secondary,
+      },
+    },
+    interaction: {
+      ...MINIMAL_ELEGANT_THEME.interaction,
+      selectionColor: preset.token.main,
+      selectionShadow: rgba(0.2),
+      hoverBorderColor: rgba(0.45),
+      marqueeFill: rgba(0.08),
+      marqueeStroke: preset.token.main,
+      dropIndicatorStroke: preset.token.main,
+      dropIndicatorFill: rgba(0.1),
+    },
+  };
+
+  solidThemeCache.set(preset.key, theme);
+  return theme;
+}
+
+export const SOLID_THEME: MindmapTheme = createSolidTheme(DEFAULT_SOLID_ACCENT_KEY);
+
 export const MINDMAP_THEMES: readonly MindmapTheme[] = [
   CLASSIC_THEME,
   MINIMAL_ELEGANT_THEME,
+  SOLID_THEME,
   XMIND_CLASSIC_THEME,
   XMIND_DARK_THEME,
 ];
 
-export function getThemeByName(name: string): MindmapTheme {
+export function getThemeByName(name: string, solidAccentKey?: string): MindmapTheme {
+  if (name === SOLID_THEME_NAME) {
+    return createSolidTheme(solidAccentKey);
+  }
   return MINDMAP_THEMES.find((t) => t.name === name) ?? CLASSIC_THEME;
 }
 

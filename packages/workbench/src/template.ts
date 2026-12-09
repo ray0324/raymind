@@ -1,5 +1,19 @@
+import { SOLID_ACCENT_PRESETS } from '@mindmap/theme';
+
 export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
   const dragRegionAttr = titleBarInsetLeft > 0 ? ' data-tauri-drag-region' : '';
+  const solidSwatchesMarkup = SOLID_ACCENT_PRESETS.map(
+    (preset) => `
+              <button
+                type="button"
+                class="theme-swatch-btn"
+                data-solid-accent="${preset.key}"
+                title="${preset.label}"
+                aria-label="纯色配色：${preset.label}"
+                aria-pressed="false"
+                style="--swatch-color:${preset.token.main}"
+              ></button>`
+  ).join('');
   return `
     <!-- Top floating toolbar -->
     <header class="toolbar"${dragRegionAttr}>
@@ -14,14 +28,29 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
       <div class="toolbar-group">
         <div class="dropdown">
           <button class="tb-select-btn" id="btn-theme-menu" type="button" title="切换视觉主题">
+            <span class="theme-accent-dot hidden" id="theme-accent-dot" aria-hidden="true"></span>
             <span id="theme-label">主题：经典</span>
             <span class="tb-caret">▾</span>
           </button>
-          <div class="dropdown-menu align-left" id="theme-menu">
+          <div class="dropdown-menu align-left theme-dropdown-menu" id="theme-menu">
             <button type="button" data-theme="classic-light">主题：经典</button>
             <button type="button" data-theme="minimal-elegant">主题：流光</button>
+            <button type="button" class="theme-menu-item" data-theme="solid-color">
+              <span>主题：纯色</span>
+              <span class="theme-item-dot" id="theme-menu-solid-dot" aria-hidden="true"></span>
+            </button>
             <button type="button" data-theme="xmind-classic">主题：彩虹</button>
             <button type="button" data-theme="xmind-dark">主题：暗夜</button>
+            <div class="theme-menu-divider"></div>
+            <div class="theme-swatch-section" id="solid-accent-section">
+              <div class="theme-swatch-header">
+                <span>纯色配色</span>
+                <span class="theme-swatch-name" id="solid-accent-name">靛蓝</span>
+              </div>
+              <div class="theme-swatch-row" role="group" aria-label="纯色配色">
+                ${solidSwatchesMarkup}
+              </div>
+            </div>
           </div>
         </div>
         <div class="dropdown">
@@ -279,7 +308,21 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
         <span class="zoom-label" id="zoom-label">100%</span>
         <button class="zoom-btn" id="btn-zoom-in" title="放大 (⌘+)">+</button>
         <div class="zoom-sep"></div>
-        <button class="zoom-btn fit" id="btn-fit-view" title="一键居中适应画布 (⌘0)">适应</button>
+        <button
+          class="zoom-btn fit"
+          id="btn-fit-view"
+          type="button"
+          aria-label="一键居中适应画布"
+          title="一键居中适应画布 (⌘0)"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 9V6a2 2 0 0 1 2-2h3" />
+            <path d="M15 4h3a2 2 0 0 1 2 2v3" />
+            <path d="M20 15v3a2 2 0 0 1-2 2h-3" />
+            <path d="M9 20H6a2 2 0 0 1-2-2v-3" />
+            <circle cx="12" cy="12" r="2.2" />
+          </svg>
+        </button>
       </div>
     </div>
 

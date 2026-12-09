@@ -319,16 +319,24 @@ export class MindmapEngine {
   }
 
   public setTheme(theme: MindmapTheme): void {
-    if (this.theme.name === theme.name) return;
+    const sameTheme =
+      this.theme.name === theme.name &&
+      this.theme.accentKey === theme.accentKey &&
+      this.theme.branchPalette[0]?.main === theme.branchPalette[0]?.main &&
+      this.theme.nodes.root.backgroundColor === theme.nodes.root.backgroundColor;
+    if (sameTheme) return;
     if (this.editor.isEditing()) {
       this.editor.close(true);
     }
+    const sameGeometryTheme = this.theme.name === theme.name;
     this.theme = theme;
     this.layoutEngine.setTheme(theme);
     this.renderer.setTheme(theme);
     this.editor.setTheme(theme);
-    this.measurer.clearCache();
-    this.recomputeLayout(true);
+    if (!sameGeometryTheme) {
+      this.measurer.clearCache();
+    }
+    this.recomputeLayout(!sameGeometryTheme);
     this.requestRender({ grid: true, static: true, overlay: true });
     this.emit('themeChange', { theme });
   }

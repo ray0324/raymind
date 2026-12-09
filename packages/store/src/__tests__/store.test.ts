@@ -3,9 +3,15 @@ import { strToU8, zipSync } from 'fflate';
 import { LayoutEngine, TextMeasurer } from '@mindmap/core';
 import {
   CLASSIC_THEME,
+  MINIMAL_ELEGANT_PALETTE,
   MINIMAL_ELEGANT_THEME,
+  SOLID_ACCENT_PRESETS,
+  SOLID_THEME,
+  SOLID_THEME_NAME,
   XMIND_CLASSIC_THEME,
   XMIND_DARK_THEME,
+  createSolidTheme,
+  getBranchColor,
   getThemeByName,
 } from '@mindmap/theme';
 import {
@@ -339,5 +345,55 @@ describe('@mindmap/store', () => {
     const legacyJson = exportToJson(tree);
     expect(importFromJson(legacyJson).nodes[tree.rootId].text).toBe('双端文档');
     expect(importFromJson(serialized).nodes[tree.rootId].text).toBe('双端文档');
+  });
+
+  it('Solid-color theme unifies root, branches, edges, and SVG export under a selectable accent from MINIMAL_ELEGANT_THEME', () => {
+    // All presets come from MINIMAL_ELEGANT_THEME (root crimson + 6 palette colors)
+    const allowedColors = new Set([
+      MINIMAL_ELEGANT_THEME.nodes.root.backgroundColor,
+      ...MINIMAL_ELEGANT_PALETTE.map((c) => c.main),
+    ]);
+    expect(SOLID_ACCENT_PRESETS.length).toBe(allowedColors.size);
+    for (const preset of SOLID_ACCENT_PRESETS) {
+      expect(allowedColors.has(preset.token.main)).toBe(true);
+    }
+
+    const redTheme = createSolidTheme('crimson-red');
+    const blueTheme = getThemeByName(SOLID_THEME_NAME, 'indigo-mist');
+    const greenTheme = getThemeByName(SOLID_THEME_NAME, 'sage-emerald');
+
+    expect(blueTheme).toBe(SOLID_THEME);
+    expect(createSolidTheme('crimson-red')).toBe(redTheme);
+    expect(redTheme).not.toBe(greenTheme);
+    expect(redTheme.name).toBe(SOLID_THEME_NAME);
+    expect(redTheme.accentKey).toBe('crimson-red');
+    expect(redTheme.nodes.root.backgroundColor).toBe('#E5484D');
+    expect(greenTheme.nodes.root.backgroundColor).toBe('#15A888');
+
+    // Single-color palette: every branch index resolves to the exact same accent token
+    for (let i = 0; i < 8; i++) {
+      expect(getBranchColor(redTheme, i).main).toBe('#E5484D');
+      expect(getBranchColor(greenTheme, i).main).toBe('#15A888');
+    }
+
+    const tree = importFromMarkdown('# 纯色导图\n- 分支一\n  - 叶子A\n- 分支二\n- 分支三');
+    const greenLayout = new LayoutEngine(greenTheme, new TextMeasurer()).computeFullLayout(tree);
+    for (const node of greenLayout.nodes.values()) {
+      expect(node.branchColor.main).toBe('#15A888');
+    }
+
+    const greenSvg = exportToSvg(greenLayout, greenTheme, 48, 'curve', 'tapered');
+    expect(greenSvg).toContain('#15A888');
+    expect(greenSvg).not.toContain('#4F6EF7');
+    expect(greenSvg).not.toContain('#E5484D');
+
+    // Envelope serialization preserves solidAccent metadata
+    const envelope = exportDocumentEnvelope(tree, {
+      theme: SOLID_THEME_NAME,
+      solidAccent: 'sage-emerald',
+    });
+    const decoded = importDocumentEnvelope(envelope);
+    expect(decoded.meta?.theme).toBe(SOLID_THEME_NAME);
+    expect(decoded.meta?.solidAccent).toBe('sage-emerald');
   });
 });
