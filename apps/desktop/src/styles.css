@@ -1,15 +1,24 @@
 @import '@mindmap/workbench/styles.css';
 
-/* Frameless macOS Overlay titlebar drag strip */
+/* Frameless macOS Overlay titlebar drag strip (aligned with floating toolbar & welcome topbar) */
 .desktop-titlebar-drag {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  height: 36px;
+  height: 56px;
   z-index: 38;
   cursor: default;
   -webkit-app-region: drag;
+}
+
+.welcome-topbar[data-tauri-drag-region] {
+  -webkit-app-region: drag;
+}
+
+.welcome-topbar button,
+.toolbar button {
+  -webkit-app-region: no-drag;
 }
 
 /* Keep floating toolbar clear of macOS traffic light buttons on narrow windows */
@@ -18,7 +27,7 @@
   max-width: calc(100vw - 168px);
 }
 
-/* Keep outline drawer header comfortably below macOS traffic lights */
+/* Keep outline drawer header comfortably below the 56px titlebar drag strip */
 .outline-panel {
-  padding-top: 52px;
+  padding-top: 60px;
 }

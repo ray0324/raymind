@@ -75,6 +75,10 @@ export function createTauriPlatformHost(): PlatformHost {
   };
 
   const saveDocumentSnapshot = async (doc: StoredDocumentSnapshot): Promise<boolean> => {
+    if (saveTimer !== null) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
     try {
       await invoke('save_draft_document', {
         id: doc.id,

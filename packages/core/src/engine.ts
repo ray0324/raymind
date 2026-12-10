@@ -153,6 +153,7 @@ export class MindmapEngine {
   private lastClipboardFallback = '';
   private lastCursor: CanvasCursorKind | '' = '';
   private containerRect = { left: 0, top: 0 };
+  private inputSuspended = false;
 
   // Render scheduling (zero CPU when idle!)
   private gridDirty = true;
@@ -405,6 +406,31 @@ export class MindmapEngine {
 
   public getDragMode(): CanvasDragMode {
     return this.dragMode;
+  }
+
+  public isInputSuspended(): boolean {
+    return this.inputSuspended;
+  }
+
+  public setInputSuspended(suspended: boolean): void {
+    if (this.inputSuspended === suspended) return;
+    this.inputSuspended = suspended;
+    if (suspended) {
+      if (this.editor.isEditing()) {
+        this.editor.close(true);
+      }
+      this.isPanning = false;
+      this.isSpacePressed = false;
+      this.spaceUsedForPan = false;
+      this.marquee = null;
+      this.drag = null;
+      this.hoveredId = null;
+      this.hoveredToggleId = null;
+      this.setGlobalDragCursor(false);
+    } else {
+      this.refreshContainerRect();
+      this.updateIdleCursor();
+    }
   }
 
   public setDragMode(mode: CanvasDragMode): void {
@@ -1175,7 +1201,7 @@ export class MindmapEngine {
   }
 
   private handleContextMenu = (e: MouseEvent): void => {
-    if (e.target !== this.container) return;
+    if (this.inputSuspended || e.target !== this.container) return;
     e.preventDefault();
     if (this.dragMode === 'pan') {
       return;
@@ -1217,6 +1243,7 @@ export class MindmapEngine {
   };
 
   private handleWheel = (e: WheelEvent): void => {
+    if (this.inputSuspended) return;
     e.preventDefault();
     this.animator.cancelCameraTransition();
     const screen = this.getLocalScreenPoint(e);
@@ -1241,7 +1268,7 @@ export class MindmapEngine {
   };
 
   private handlePointerDown = (e: PointerEvent): void => {
-    if (e.target !== this.container) return;
+    if (this.inputSuspended || e.target !== this.container) return;
     this.refreshContainerRect();
     const screen = this.getLocalScreenPoint(e);
     const world = this.camera.screenToWorld(screen.x, screen.y);
@@ -1341,6 +1368,7 @@ export class MindmapEngine {
   };
 
   private handlePointerMove = (e: PointerEvent): void => {
+    if (this.inputSuspended) return;
     // Fast-path exit when idle in Pan mode, Space-pan hold, or hovering outside the canvas container:
     // zero DOM reads, zero layout syncs, zero cursor/overlay churn.
     if (!this.isPanning && !this.marquee && !this.drag) {
@@ -1480,7 +1508,7 @@ export class MindmapEngine {
   };
 
   private handleDoubleClick = (e: MouseEvent): void => {
-    if (e.target !== this.container || this.dragMode === 'pan' || this.isSpacePressed) return;
+    if (this.inputSuspended || e.target !== this.container || this.dragMode === 'pan' || this.isSpacePressed) return;
     this.refreshContainerRect();
     const screen = this.getLocalScreenPoint(e);
     const world = this.camera.screenToWorld(screen.x, screen.y);
@@ -1634,6 +1662,7 @@ export class MindmapEngine {
   };
 
   private handleKeyUp = (e: KeyboardEvent): void => {
+    if (this.inputSuspended) return;
     if (e.code === 'Space') {
       const shouldStartEdit =
         this.dragMode === 'select' &&
@@ -1651,6 +1680,7 @@ export class MindmapEngine {
   };
 
   private handleKeyDown = (e: KeyboardEvent): void => {
+    if (this.inputSuspended) return;
     // Ignore shortcuts when typing in external inputs (e.g., Outline panel or search box)
     const active = document.activeElement;
     if (

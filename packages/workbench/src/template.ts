@@ -1,7 +1,13 @@
 import { SOLID_ACCENT_PRESETS } from '@mindmap/theme';
+import { createBrandLogoSvg } from './logo';
 
-export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
+export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false): string {
   const dragRegionAttr = titleBarInsetLeft > 0 ? ' data-tauri-drag-region' : '';
+  const isMac =
+    typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+  const modKey = isMac ? '⌘' : 'Ctrl+';
+  const newKbdMarkup = isDesktop ? `<kbd class="welcome-kbd">${modKey}N</kbd>` : '';
+  const openKbdMarkup = `<kbd class="welcome-kbd">${modKey}O</kbd>`;
   const solidSwatchesMarkup = SOLID_ACCENT_PRESETS.map(
     (preset) => `
               <button
@@ -19,29 +25,109 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
               </button>`
   ).join('');
   return `
+    <!-- Minimalist Welcome Screen -->
+    <section class="welcome-screen" id="welcome-screen" aria-label="欢迎使用 Mindmap Studio">
+      <div class="welcome-topbar"${dragRegionAttr}>
+        <button
+          class="welcome-icon-btn"
+          id="btn-welcome-color-mode"
+          type="button"
+          title="切换到暗色模式"
+          aria-label="切换浅色/暗色模式"
+          aria-pressed="false"
+        >
+          <span class="color-mode-icon" id="welcome-color-mode-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.7 6.7 0 0 0 9.8 9.8Z" />
+            </svg>
+          </span>
+        </button>
+      </div>
+
+      <div class="welcome-center">
+        <div class="welcome-hero">
+          <div class="welcome-emblem" aria-hidden="true">
+            ${createBrandLogoSvg('rm-wl', 40)}
+          </div>
+          <h1 class="welcome-title">Mindmap Studio</h1>
+          <p class="welcome-subtitle">轻盈专注的无限画布思维导图</p>
+        </div>
+
+        <div class="welcome-actions">
+          <button class="welcome-action-card primary" id="btn-welcome-new" type="button">
+            <div class="welcome-card-top">
+              <span class="welcome-card-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 5v14" />
+                  <path d="M5 12h14" />
+                </svg>
+              </span>
+              ${newKbdMarkup}
+            </div>
+            <div class="welcome-card-body">
+              <span class="welcome-card-title">新建导图</span>
+              <span class="welcome-card-desc">从空白中心主题开始构思</span>
+            </div>
+          </button>
+
+          <button class="welcome-action-card" id="btn-welcome-open" type="button">
+            <div class="welcome-card-top">
+              <span class="welcome-card-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 7a2 2 0 0 1 2-2h4.6a2 2 0 0 1 1.5.7l1.3 1.6a2 2 0 0 0 1.5.7H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+                </svg>
+              </span>
+              ${openKbdMarkup}
+            </div>
+            <div class="welcome-card-body">
+              <span class="welcome-card-title">打开文件</span>
+              <span class="welcome-card-desc">支持 .mindmap · .xmind · .mm · .md</span>
+            </div>
+          </button>
+        </div>
+
+        <div class="welcome-resume-wrap hidden" id="welcome-resume-wrap">
+          <div class="welcome-section-label" id="welcome-resume-label">继续上次编辑</div>
+          <button class="welcome-resume-card" id="btn-welcome-resume" type="button">
+            <span class="welcome-resume-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="6" cy="12" r="2.2" />
+                <circle cx="18" cy="7" r="2" />
+                <circle cx="18" cy="17" r="2" />
+                <path d="M8.2 12c3.2 0 3.6-5 7.8-5" />
+                <path d="M8.2 12c3.2 0 3.6 5 7.8 5" />
+              </svg>
+            </span>
+            <span class="welcome-resume-info">
+              <span class="welcome-resume-title" id="welcome-resume-title">未命名导图</span>
+              <span class="welcome-resume-meta" id="welcome-resume-meta">0 个节点</span>
+            </span>
+            <span class="welcome-resume-cta" id="welcome-resume-cta">
+              <span id="welcome-resume-cta-text">继续</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14" />
+                <path d="m13 6 6 6-6 6" />
+              </svg>
+            </span>
+          </button>
+        </div>
+
+        <div class="welcome-drop-hint">也可以直接将 .mindmap、.xmind、.mm 或 .md 文件拖入窗口打开</div>
+      </div>
+
+      <div class="welcome-drop-overlay" id="welcome-drop-overlay" aria-hidden="true">
+        <div class="welcome-drop-badge">松开即可打开思维导图文件</div>
+      </div>
+    </section>
+
     <!-- Top floating toolbar -->
     <header class="toolbar"${dragRegionAttr}>
       <div class="toolbar-group brand-group"${dragRegionAttr}>
-        <div class="brand-dot"></div>
-        <span class="brand-title">Mindmap Studio</span>
+        <button class="brand-home-btn" id="btn-go-welcome" type="button" title="返回欢迎页">
+          ${createBrandLogoSvg('rm-tb', 18, 'brand-logo')}
+          <span class="brand-title">Mindmap Studio</span>
+        </button>
         <span class="save-badge" id="save-status">已自动保存</span>
-      </div>
-
-      <div class="toolbar-divider"></div>
-
-      <div class="toolbar-group">
-        <div class="dropdown">
-          <button class="tb-select-btn" id="btn-preset-menu" type="button" title="数据集与万级性能压测">
-            <span id="preset-label">架构演示</span>
-            <span class="tb-caret">▾</span>
-          </button>
-          <div class="dropdown-menu align-left" id="preset-menu">
-            <button type="button" class="active" data-preset="sample">架构演示</button>
-            <button type="button" data-preset="500">压测：500 节点</button>
-            <button type="button" data-preset="3000">压测：3,000 节点</button>
-            <button type="button" data-preset="10000">压测：10,000 节点</button>
-          </div>
-        </div>
       </div>
 
       <div class="toolbar-divider"></div>

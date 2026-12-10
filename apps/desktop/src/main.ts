@@ -52,38 +52,54 @@ async function main(): Promise<void> {
       case 'undo':
         if (isEditableElement(document.activeElement)) {
           document.execCommand('undo');
-        } else {
+        } else if (!workbench.engine.isInputSuspended()) {
           workbench.doc.undo();
         }
         break;
       case 'redo':
         if (isEditableElement(document.activeElement)) {
           document.execCommand('redo');
-        } else {
+        } else if (!workbench.engine.isInputSuspended()) {
           workbench.doc.redo();
         }
         break;
       case 'toggle-outline':
-        workbench.toggleOutline();
+        if (!workbench.engine.isInputSuspended()) {
+          workbench.toggleOutline();
+        }
         break;
       case 'fit-view':
-        workbench.engine.fitView(true);
+        if (!workbench.engine.isInputSuspended()) {
+          workbench.engine.fitView(true);
+        }
         break;
       case 'zoom-in':
-        workbench.engine.setZoom(workbench.engine.camera.zoom * 1.2, true);
+        if (!workbench.engine.isInputSuspended()) {
+          workbench.engine.setZoom(workbench.engine.camera.zoom * 1.2, true);
+        }
         break;
       case 'zoom-out':
-        workbench.engine.setZoom(workbench.engine.camera.zoom / 1.2, true);
+        if (!workbench.engine.isInputSuspended()) {
+          workbench.engine.setZoom(workbench.engine.camera.zoom / 1.2, true);
+        }
         break;
       case 'zoom-reset':
-        workbench.engine.setZoom(1, true);
+        if (!workbench.engine.isInputSuspended()) {
+          workbench.engine.setZoom(1, true);
+        }
         break;
     }
   });
 
   // 2. Wire native OS Copy/Cut/Paste events on macOS WKWebView when canvas (non-input) is focused
   document.addEventListener('copy', (e) => {
-    if (isEditableElement(document.activeElement) || workbench.engine.getDragMode() === 'pan') return;
+    if (
+      isEditableElement(document.activeElement) ||
+      workbench.engine.isInputSuspended() ||
+      workbench.engine.getDragMode() === 'pan'
+    ) {
+      return;
+    }
     e.preventDefault();
     void workbench.engine.copySelectedToClipboard().then((ok) => {
       if (ok) showToast('已复制大纲文本');
@@ -91,7 +107,13 @@ async function main(): Promise<void> {
   });
 
   document.addEventListener('cut', (e) => {
-    if (isEditableElement(document.activeElement) || workbench.engine.getDragMode() === 'pan') return;
+    if (
+      isEditableElement(document.activeElement) ||
+      workbench.engine.isInputSuspended() ||
+      workbench.engine.getDragMode() === 'pan'
+    ) {
+      return;
+    }
     e.preventDefault();
     void workbench.engine.cutSelectedToClipboard().then((ok) => {
       if (ok) showToast('已剪切节点');
@@ -99,7 +121,13 @@ async function main(): Promise<void> {
   });
 
   document.addEventListener('paste', (e) => {
-    if (isEditableElement(document.activeElement) || workbench.engine.getDragMode() === 'pan') return;
+    if (
+      isEditableElement(document.activeElement) ||
+      workbench.engine.isInputSuspended() ||
+      workbench.engine.getDragMode() === 'pan'
+    ) {
+      return;
+    }
     e.preventDefault();
     void workbench.engine.pasteFromClipboard();
   });

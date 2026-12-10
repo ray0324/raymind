@@ -44,7 +44,7 @@
 | `packages/core` | `@mindmap/core` | `Camera`、`TextMeasurer`、`LayoutEngine`（含增量重排）、`SpatialIndex`（`rbush`）、`ThreeLayerRenderer`、`EditorOverlay`、`Animator`、`MindmapEngine` |
 | `packages/store` | `@mindmap/store` | `MindmapDocument`（实现 `MindmapDocumentAdapter`）、Undo/Redo、`MindmapStorage`（IndexedDB）、版本化 JSON 信封及 SVG / Markdown / `.xmind` / FreeMind `.mm` 转换器 |
 | `packages/platform` | `@mindmap/platform` | `PlatformHost` / `PlatformCapabilities` 跨端接口 + 浏览器默认实现 `createWebPlatformHost()` |
-| `packages/workbench` | `@mindmap/workbench` | 双端共享工作台 UI（`mountWorkbench`、工具栏、右键菜单、节点悬浮气泡、大纲抽屉、小地图、压测示例） |
+| `packages/workbench` | `@mindmap/workbench` | 双端共享工作台 UI（`mountWorkbench`、简约欢迎页、工具栏、右键菜单、节点悬浮气泡、大纲抽屉、小地图） |
 | `apps/web` | `@mindmap/web` | Web 端独立入口（端口 `5173`），仅注入 `createWebPlatformHost()` |
 | `apps/desktop` | `@mindmap/desktop` | Tauri v2 桌面端壳层（Vite 端口 `5174` + `src-tauri/` Rust 后端 + 离线 DMG 打包脚本） |
 

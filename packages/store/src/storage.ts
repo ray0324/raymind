@@ -44,6 +44,10 @@ export class MindmapStorage {
   }
 
   public async save(id: string, title: string, tree: MindmapTreeData): Promise<boolean> {
+    if (this.saveTimer !== null) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
     const db = await this.open();
     if (!db) return false;
     return new Promise((resolve) => {
