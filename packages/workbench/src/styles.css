@@ -1,5 +1,6 @@
 :root {
   --bg-canvas: #f5f6f7;
+  --bg-canvas-rgb: 245, 246, 247;
   --surface: rgba(255, 255, 255, 0.94);
   --surface-solid: #ffffff;
   --hover-bg: #eff0f1;
@@ -14,6 +15,7 @@
 
 :root[data-theme='dark'] {
   --bg-canvas: #131722;
+  --bg-canvas-rgb: 19, 23, 34;
   --surface: rgba(24, 30, 44, 0.92);
   --surface-solid: #1b2232;
   --hover-bg: rgba(255, 255, 255, 0.08);

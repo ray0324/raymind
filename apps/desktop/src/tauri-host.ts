@@ -7,6 +7,7 @@ import type {
   PlatformCapabilities,
   PlatformHost,
   StoredDocumentSnapshot,
+  WindowPresentationMode,
 } from '@mindmap/platform';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -52,6 +53,7 @@ export function createTauriPlatformHost(): PlatformHost {
   const clipboard = createTauriClipboard();
   const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  let hasExpandedToEditor = false;
 
   const capabilities: PlatformCapabilities = {
     kind: 'desktop',
@@ -223,6 +225,16 @@ export function createTauriPlatformHost(): PlatformHost {
       const formatted = dirty ? `● ${title} — Mindmap Studio` : `${title} — Mindmap Studio`;
       document.title = formatted;
       void getCurrentWindow().setTitle(formatted).catch(() => {});
+    },
+
+    async setWindowMode(mode: WindowPresentationMode): Promise<void> {
+      if (mode !== 'editor' || hasExpandedToEditor) return;
+      hasExpandedToEditor = true;
+      try {
+        await invoke('set_window_mode', { mode: 'editor' });
+      } catch {
+        // Ignore window resize errors
+      }
     },
   };
 }

@@ -3,6 +3,8 @@ import type { MindmapFileMeta } from '@mindmap/store';
 
 export type { ClipboardAdapter, MindmapTreeData };
 
+export type WindowPresentationMode = 'welcome' | 'editor';
+
 export interface PlatformCapabilities {
   readonly kind: 'web' | 'desktop';
   /** Whether Ctrl/Cmd+S can overwrite a real file path on disk */
@@ -92,4 +94,9 @@ export interface PlatformHost {
   ): Promise<boolean>;
 
   setWindowTitle(title: string, dirty?: boolean): void;
+  /**
+   * Optional desktop-native hook invoked when switching between the compact Welcome Screen
+   * and the full Workspace Editor (e.g. expanding & centering the OS window).
+   */
+  setWindowMode?(mode: WindowPresentationMode): Promise<void> | void;
 }

@@ -124,9 +124,30 @@ const IMPORT_CONFIG: Record<ImportFormat, { accept: string; filters: FileFilter[
   },
 };
 
+function hexToRgbTriplet(hex: string): string {
+  const cleaned = hex.replace('#', '').trim();
+  const full =
+    cleaned.length === 3
+      ? cleaned
+          .split('')
+          .map((ch) => ch + ch)
+          .join('')
+      : cleaned;
+  if (full.length !== 6) return '245, 246, 247';
+  const r = Number.parseInt(full.slice(0, 2), 16);
+  const g = Number.parseInt(full.slice(2, 4), 16);
+  const b = Number.parseInt(full.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return '245, 246, 247';
+  return `${r}, ${g}, ${b}`;
+}
+
 function applyUiThemeMode(theme: MindmapTheme): void {
   document.documentElement.dataset.theme = theme.isDark ? 'dark' : 'light';
   document.documentElement.style.setProperty('--bg-canvas', theme.canvas.background);
+  document.documentElement.style.setProperty(
+    '--bg-canvas-rgb',
+    hexToRgbTriplet(theme.canvas.background)
+  );
   document.documentElement.style.background = theme.canvas.background;
 }
 
@@ -920,10 +941,24 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     engine.setInputSuspended(false);
     nodePopover.setSuppressed(contextMenuOpen);
     syncWindowTitle(dirty);
-    if (firstEnter) {
-      engine.fitView(false);
+
+    const expandResult = host.setWindowMode?.('editor');
+    const refitAfterEnter = () => {
+      if (firstEnter) {
+        engine.fitView(false);
+      }
+      engine.container.focus({ preventScroll: true });
+    };
+
+    if (expandResult && typeof (expandResult as Promise<void>).then === 'function') {
+      void (expandResult as Promise<void>).finally(() => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(refitAfterEnter);
+        });
+      });
+    } else {
+      refitAfterEnter();
     }
-    engine.container.focus({ preventScroll: true });
   };
 
   // Fresh app launch (new tab / desktop launch) opens the Welcome Screen;
@@ -937,13 +972,23 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     engine.setInputSuspended(false);
     nodePopover.setSuppressed(false);
     syncWindowTitle(false);
-    engine.fitView(false);
+    const expandResult = host.setWindowMode?.('editor');
+    if (expandResult && typeof (expandResult as Promise<void>).then === 'function') {
+      void (expandResult as Promise<void>).finally(() => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => engine.fitView(false));
+        });
+      });
+    } else {
+      engine.fitView(false);
+    }
   } else {
     container.classList.add('welcome-active');
     engine.setInputSuspended(true);
     nodePopover.setSuppressed(true);
     syncWelcomeResumeCard();
     syncWindowTitle(false);
+    void host.setWindowMode?.('welcome');
   }
 
   const handleFlushBeforeUnload = () => {

@@ -1,15 +1,25 @@
 @import '@mindmap/workbench/styles.css';
 
-/* Frameless macOS Overlay titlebar drag strip (aligned with floating toolbar & welcome topbar) */
+/* Frameless macOS Overlay titlebar drag strip with smooth top-to-bottom canvas fade */
 .desktop-titlebar-drag {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  height: 56px;
+  height: 60px;
   z-index: 38;
   cursor: default;
   -webkit-app-region: drag;
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--bg-canvas-rgb, 245, 246, 247), 1) 0%,
+    rgba(var(--bg-canvas-rgb, 245, 246, 247), 0.96) 22%,
+    rgba(var(--bg-canvas-rgb, 245, 246, 247), 0.84) 42%,
+    rgba(var(--bg-canvas-rgb, 245, 246, 247), 0.58) 62%,
+    rgba(var(--bg-canvas-rgb, 245, 246, 247), 0.28) 80%,
+    rgba(var(--bg-canvas-rgb, 245, 246, 247), 0.08) 92%,
+    rgba(var(--bg-canvas-rgb, 245, 246, 247), 0) 100%
+  );
 }
 
 .welcome-topbar[data-tauri-drag-region] {
@@ -27,7 +37,7 @@
   max-width: calc(100vw - 168px);
 }
 
-/* Keep outline drawer header comfortably below the 56px titlebar drag strip */
+/* Keep outline drawer header comfortably below the 60px titlebar drag strip */
 .outline-panel {
-  padding-top: 60px;
+  padding-top: 64px;
 }

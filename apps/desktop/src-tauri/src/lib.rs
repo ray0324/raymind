@@ -95,6 +95,56 @@ fn take_pending_open_file(state: State<'_, PendingOpenFile>) -> Option<String> {
     state.0.lock().ok().and_then(|mut guard| guard.take())
 }
 
+#[tauri::command]
+fn set_window_mode(window: tauri::WebviewWindow, mode: String) -> Result<(), String> {
+    if mode != "editor" {
+        return Ok(());
+    }
+
+    let target_w: f64 = 1360.0;
+    let target_h: f64 = 860.0;
+    let min_w: f64 = 960.0;
+    let min_h: f64 = 620.0;
+
+    window
+        .set_min_size(Some(tauri::LogicalSize::new(min_w, min_h)))
+        .map_err(|e| format!("Failed to set min size: {e}"))?;
+
+    if window.is_maximized().unwrap_or(false) {
+        return Ok(());
+    }
+
+    let (final_w, final_h, origin_x, origin_y) =
+        if let Ok(Some(monitor)) = window.current_monitor() {
+            let scale = monitor.scale_factor();
+            let work = monitor.work_area();
+            let work_w = work.size.width as f64 / scale;
+            let work_h = work.size.height as f64 / scale;
+            let work_x = work.position.x as f64 / scale;
+            let work_y = work.position.y as f64 / scale;
+
+            let w = target_w.min((work_w - 48.0).max(min_w));
+            let h = target_h.min((work_h - 48.0).max(min_h));
+            let x = work_x + (work_w - w) * 0.5;
+            let y = work_y + (work_h - h) * 0.5;
+            (w, h, Some(x), Some(y))
+        } else {
+            (target_w, target_h, None, None)
+        };
+
+    window
+        .set_size(tauri::LogicalSize::new(final_w, final_h))
+        .map_err(|e| format!("Failed to set window size: {e}"))?;
+
+    if let (Some(x), Some(y)) = (origin_x, origin_y) {
+        let _ = window.set_position(tauri::LogicalPosition::new(x, y));
+    } else {
+        let _ = window.center();
+    }
+
+    Ok(())
+}
+
 fn build_native_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let export_svg = MenuItem::with_id(app, "export-svg", "导出矢量 SVG...", true, None::<&str>)?;
     let export_png = MenuItem::with_id(app, "export-png", "导出 2x 高清 PNG...", true, None::<&str>)?;
@@ -217,7 +267,8 @@ pub fn run() {
             write_mindmap_file,
             load_draft_document,
             save_draft_document,
-            take_pending_open_file
+            take_pending_open_file,
+            set_window_mode
         ])
         .setup(|app| {
             let menu = build_native_menu(app.handle())?;
