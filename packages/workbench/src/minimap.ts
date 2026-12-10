@@ -19,10 +19,11 @@ export class MinimapController {
   private offsetY = 0;
   private cachedBounds: BBox = { minX: -200, minY: -120, maxX: 200, maxY: 120 };
   private dragging = false;
+  private lastViewportKey = '';
 
   constructor(canvas: HTMLCanvasElement, engine: MindmapEngine) {
     this.canvas = canvas;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('Failed to get minimap 2D context');
     this.ctx = ctx;
     this.engine = engine;
@@ -35,7 +36,7 @@ export class MinimapController {
     this.cacheCanvas = document.createElement('canvas');
     this.cacheCanvas.width = this.canvas.width;
     this.cacheCanvas.height = this.canvas.height;
-    const cctx = this.cacheCanvas.getContext('2d');
+    const cctx = this.cacheCanvas.getContext('2d', { alpha: false });
     if (!cctx) throw new Error('Failed to get minimap cache 2D context');
     this.cacheCtx = cctx;
     this.cacheCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -81,9 +82,9 @@ export class MinimapController {
     this.offsetX = innerPad + (availW - worldW * this.scale) * 0.5 - minX * this.scale;
     this.offsetY = innerPad + (availH - worldH * this.scale) * 0.5 - minY * this.scale;
 
-    ctx.clearRect(0, 0, this.cssW, this.cssH);
     ctx.fillStyle = theme.isDark ? '#161B28' : '#F7F8FA';
     ctx.fillRect(0, 0, this.cssW, this.cssH);
+    this.lastViewportKey = '';
 
     // Draw nodes once into offscreen cache (subsample gracefully if > 3000 nodes)
     const nodes = layout.nodes;
@@ -109,10 +110,6 @@ export class MinimapController {
     const theme = this.engine.getTheme();
     const viewport = this.engine.camera.getViewportBBox(0);
 
-    // Blit cached static nodes bitmap in 1 GPU copy
-    ctx.clearRect(0, 0, this.cssW, this.cssH);
-    ctx.drawImage(this.cacheCanvas, 0, 0, this.cssW, this.cssH);
-
     // Draw active viewport rectangle clamped to minimap frame
     const rawX = viewport.minX * this.scale + this.offsetX;
     const rawY = viewport.minY * this.scale + this.offsetY;
@@ -123,6 +120,13 @@ export class MinimapController {
     const vy = Math.max(2, Math.min(this.cssH - 10, rawY));
     const vw = Math.max(8, Math.min(this.cssW - vx - 2, rawX + rawW - vx));
     const vh = Math.max(8, Math.min(this.cssH - vy - 2, rawY + rawH - vy));
+
+    const key = `${Math.round(vx * 2)}|${Math.round(vy * 2)}|${Math.round(vw * 2)}|${Math.round(vh * 2)}`;
+    if (key === this.lastViewportKey) return;
+    this.lastViewportKey = key;
+
+    // Blit opaque cached static nodes bitmap in 1 GPU copy (no clearRect needed)
+    ctx.drawImage(this.cacheCanvas, 0, 0, this.cssW, this.cssH);
 
     ctx.fillStyle = theme.interaction.marqueeFill;
     ctx.strokeStyle = theme.interaction.selectionColor;

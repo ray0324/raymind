@@ -38,8 +38,6 @@ export class DotGridLayer {
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = theme.canvas.background;
-    ctx.fillRect(0, 0, w, h);
 
     if (this.visible) {
       const grid: CanvasDotGridSpec = resolveCanvasDotGrid(theme);
@@ -49,7 +47,7 @@ export class DotGridLayer {
           const tilePx = Math.max(8, Math.round(step * dpr));
           const tileSizeCss = tilePx / dpr;
           const radius = Math.max(0.85, Math.min(1.6, grid.radius * Math.sqrt(zoom)));
-          const cacheKey = `${grid.color}|${tilePx}|${dpr}|${radius.toFixed(2)}`;
+          const cacheKey = `${theme.canvas.background}|${grid.color}|${tilePx}|${dpr}|${radius.toFixed(2)}`;
 
           if (!this.patternCache || this.patternCache.key !== cacheKey) {
             if (!this.tileCanvas) {
@@ -58,9 +56,11 @@ export class DotGridLayer {
             const tile = this.tileCanvas;
             tile.width = tilePx;
             tile.height = tilePx;
-            const tctx = tile.getContext('2d');
+            const tctx = tile.getContext('2d', { alpha: false });
             if (tctx) {
-              tctx.clearRect(0, 0, tilePx, tilePx);
+              // Bake opaque canvas background into the tile so the full viewport only fills ONCE
+              tctx.fillStyle = theme.canvas.background;
+              tctx.fillRect(0, 0, tilePx, tilePx);
               tctx.fillStyle = grid.color;
               tctx.beginPath();
               const c = tilePx * 0.5;
@@ -77,15 +77,21 @@ export class DotGridLayer {
             const { pattern, tileSizeCss: ts } = this.patternCache;
             const ox = (((camera.x - ts * 0.5) % ts) + ts) % ts;
             const oy = (((camera.y - ts * 0.5) % ts) + ts) % ts;
-            ctx.translate(ox - ts, oy - ts);
-            ctx.scale(1 / dpr, 1 / dpr);
+            // Snap to integer device pixels so Skia performs a 1:1 aligned blit with zero subpixel shimmer
+            const tx = Math.round((ox - ts) * dpr);
+            const ty = Math.round((oy - ts) * dpr);
+            ctx.setTransform(1, 0, 0, 1, tx, ty);
             ctx.fillStyle = pattern;
-            ctx.fillRect(0, 0, (w + ts * 2) * dpr, (h + ts * 2) * dpr);
+            ctx.fillRect(0, 0, Math.ceil((w + ts * 2) * dpr), Math.ceil((h + ts * 2) * dpr));
+            ctx.restore();
+            return;
           }
         }
       }
     }
 
+    ctx.fillStyle = theme.canvas.background;
+    ctx.fillRect(0, 0, w, h);
     ctx.restore();
   }
 }

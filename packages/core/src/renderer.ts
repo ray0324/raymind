@@ -562,6 +562,10 @@ export class ThreeLayerRenderer {
   private edgeStyle: EdgeStyle;
   private edgeProfile: EdgeProfile;
   private readonly dotGrid: DotGridLayer;
+  private overlayHasContent = true;
+  private taperedCurveCache = new WeakMap<LayoutNode, TaperedTrunkGeometry>();
+  private taperedOrthoCache = new WeakMap<LayoutNode, TaperedOrthogonalTrunkGeometry>();
+  private tagWidthCache = new Map<string, number>();
 
   constructor(
     container: HTMLElement,
@@ -595,6 +599,9 @@ export class ThreeLayerRenderer {
   public setTheme(theme: MindmapTheme): void {
     this.theme = theme;
     this.dotGrid.invalidateCache();
+    this.taperedCurveCache = new WeakMap();
+    this.taperedOrthoCache = new WeakMap();
+    this.tagWidthCache.clear();
   }
 
   public setShowGrid(show: boolean): void {
@@ -607,6 +614,8 @@ export class ThreeLayerRenderer {
 
   public setEdgeStyle(edgeStyle: EdgeStyle): void {
     this.edgeStyle = edgeStyle;
+    this.taperedCurveCache = new WeakMap();
+    this.taperedOrthoCache = new WeakMap();
   }
 
   public getEdgeStyle(): EdgeStyle {
@@ -615,6 +624,8 @@ export class ThreeLayerRenderer {
 
   public setEdgeProfile(edgeProfile: EdgeProfile): void {
     this.edgeProfile = edgeProfile;
+    this.taperedCurveCache = new WeakMap();
+    this.taperedOrthoCache = new WeakMap();
   }
 
   public getEdgeProfile(): EdgeProfile {
@@ -628,6 +639,9 @@ export class ThreeLayerRenderer {
       if (canvas.width !== pw || canvas.height !== ph) {
         canvas.width = pw;
         canvas.height = ph;
+        if (canvas === this.overlayCanvas) {
+          this.overlayHasContent = false;
+        }
       }
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
@@ -657,7 +671,8 @@ export class ThreeLayerRenderer {
     allNodes: Map<NodeId, LayoutNode>,
     spatialIndex: SpatialIndex,
     editingId: NodeId | null,
-    posOverrides: Map<NodeId, Point> | null = null
+    posOverrides: Map<NodeId, Point> | null = null,
+    fastMotion = false
   ): StaticRenderStats {
     const t0 = performance.now();
     const ctx = this.staticCtx;
@@ -686,7 +701,8 @@ export class ThreeLayerRenderer {
       editingId,
       posOverrides,
       isLowDetail,
-      zoom
+      zoom,
+      fastMotion
     );
 
     ctx.restore();
@@ -708,7 +724,8 @@ export class ThreeLayerRenderer {
     editingId: NodeId | null,
     posOverrides: Map<NodeId, Point> | null,
     isLowDetail: boolean,
-    zoom = 1
+    zoom = 1,
+    fastMotion = false
   ): number {
     let drawCalls = 0;
 
@@ -745,7 +762,12 @@ export class ThreeLayerRenderer {
         const ortho = computeOrthogonalEdgeGeometry(e);
         if (child.depth === 1 && this.edgeProfile === 'tapered') {
           const batch = getTaperedBatch(child.branchColor.main);
-          traceTaperedOrthogonalTrunk(batch.path, computeTaperedOrthogonalTrunkGeometry(ortho, this.theme));
+          let geom = !posOverrides ? this.taperedOrthoCache.get(child) : undefined;
+          if (!geom) {
+            geom = computeTaperedOrthogonalTrunkGeometry(ortho, this.theme);
+            if (!posOverrides) this.taperedOrthoCache.set(child, geom);
+          }
+          traceTaperedOrthogonalTrunk(batch.path, geom);
           return;
         }
         const lineWidth =
@@ -757,7 +779,12 @@ export class ThreeLayerRenderer {
 
       if (child.depth === 1 && this.edgeProfile === 'tapered') {
         const batch = getTaperedBatch(child.branchColor.main);
-        traceTaperedTrunk(batch.path, computeTaperedTrunkGeometry(e, this.theme));
+        let geom = !posOverrides ? this.taperedCurveCache.get(child) : undefined;
+        if (!geom) {
+          geom = computeTaperedTrunkGeometry(e, this.theme);
+          if (!posOverrides) this.taperedCurveCache.set(child, geom);
+        }
+        traceTaperedTrunk(batch.path, geom);
         return;
       }
 
@@ -833,8 +860,10 @@ export class ThreeLayerRenderer {
       return drawCalls;
     }
 
-    // Full visual detail (avoid per-node Gaussian shadowBlur when many nodes are visible)
-    const allowGaussianShadow = zoom >= 0.45 && visibleNodes.length <= 24;
+    // Full visual detail: skip expensive per-card Gaussian shadowBlur during active pan/zoom
+    // motion (or high node density) to maintain locked 60-120fps on Retina Chrome; crisp
+    // Gaussian blur restores seamlessly once viewport motion settles.
+    const allowGaussianShadow = !fastMotion && zoom >= 0.45 && visibleNodes.length <= 24;
     let currentFont = '';
     ctx.textBaseline = 'alphabetic';
 
@@ -985,7 +1014,12 @@ export class ThreeLayerRenderer {
         const tagH = this.theme.layout.tagHeight;
 
         for (const tag of node.data.tags) {
-          const tw = Math.ceil(ctx.measureText(tag).width) + this.theme.tag.paddingX * 2;
+          let tw = this.tagWidthCache.get(tag);
+          if (tw === undefined) {
+            tw = Math.ceil(ctx.measureText(tag).width) + this.theme.tag.paddingX * 2;
+            if (this.tagWidthCache.size > 500) this.tagWidthCache.clear();
+            this.tagWidthCache.set(tag, tw);
+          }
           if (tagX + tw > pos.x + node.width - style.paddingX + 4) break;
           ctx.fillStyle = isInvertedCard ? 'rgba(255,255,255,0.20)' : this.theme.tag.bg;
           traceRoundedRect(ctx, tagX, tagY, tw, tagH, this.theme.tag.radius);
@@ -1059,6 +1093,26 @@ export class ThreeLayerRenderer {
     state: RenderOverlayState,
     posOverrides: Map<NodeId, Point> | null = null
   ): void {
+    const hasWork =
+      state.selectedIds.size > 0 ||
+      state.hoveredId !== null ||
+      state.hoveredToggleId !== null ||
+      state.editingId !== null ||
+      state.marquee !== null ||
+      Boolean(state.drag?.active);
+
+    if (!hasWork) {
+      if (!this.overlayHasContent) return;
+      const ctx = this.overlayCtx;
+      ctx.save();
+      ctx.setTransform(camera.dpr, 0, 0, camera.dpr, 0, 0);
+      ctx.clearRect(0, 0, camera.viewportWidth, camera.viewportHeight);
+      ctx.restore();
+      this.overlayHasContent = false;
+      return;
+    }
+
+    this.overlayHasContent = true;
     const ctx = this.overlayCtx;
     const { viewportWidth: w, viewportHeight: h, dpr, zoom } = camera;
 
@@ -1093,13 +1147,16 @@ export class ThreeLayerRenderer {
           }
           curr = parent;
         }
+        // Lightweight 2-pass soft glow (avoids expensive full-bbox GPU shadowBlur on pan)
         ctx.save();
         ctx.strokeStyle = highlightColor;
-        ctx.lineWidth = this.theme.edge.ancestorHighlightWidth;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        ctx.shadowColor = highlightColor;
-        ctx.shadowBlur = 6 / Math.max(0.5, zoom);
+        ctx.globalAlpha = 0.22;
+        ctx.lineWidth = this.theme.edge.ancestorHighlightWidth + 4 / Math.max(0.5, zoom);
+        ctx.stroke(lineagePath);
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = this.theme.edge.ancestorHighlightWidth;
         ctx.stroke(lineagePath);
         ctx.restore();
       }
@@ -1160,27 +1217,29 @@ export class ThreeLayerRenderer {
       }
     }
 
-    // 3. Selection & Editing borders (drawn directly on Canvas for 100% pixel-locked alignment)
+    // 3. Selection & Editing borders (2-pass crisp halo without GPU shadowBlur overhead)
     for (const id of state.selectedIds) {
       if (id === state.editingId) continue;
       const node = allNodes.get(id);
       if (!node) continue;
       const pos = getNodePos(node, posOverrides);
       const pad = 3 / zoom;
+      const radius = Math.max(5, node.style.borderRadius + pad);
 
       ctx.save();
-      ctx.strokeStyle = this.theme.interaction.selectionColor;
-      ctx.lineWidth = 2 / zoom;
-      ctx.shadowColor = this.theme.interaction.selectionShadow;
-      ctx.shadowBlur = 8 / zoom;
       traceRoundedRect(
         ctx,
         pos.x - pad,
         pos.y - pad,
         node.width + pad * 2,
         node.height + pad * 2,
-        Math.max(5, node.style.borderRadius + pad)
+        radius
       );
+      ctx.strokeStyle = this.theme.interaction.selectionShadow;
+      ctx.lineWidth = 5.5 / zoom;
+      ctx.stroke();
+      ctx.strokeStyle = this.theme.interaction.selectionColor;
+      ctx.lineWidth = 2 / zoom;
       ctx.stroke();
       ctx.restore();
     }
@@ -1194,12 +1253,14 @@ export class ThreeLayerRenderer {
           editNode.style.shape === 'card'
             ? editNode.style.borderRadius
             : Math.max(6, editNode.style.borderRadius);
+        const invZ = 1 / Math.max(0.5, zoom);
         ctx.save();
-        ctx.strokeStyle = this.theme.interaction.selectionColor;
-        ctx.lineWidth = 2 / Math.max(0.5, zoom);
-        ctx.shadowColor = this.theme.interaction.selectionShadow;
-        ctx.shadowBlur = 8 / Math.max(0.5, zoom);
         traceRoundedRect(ctx, pos.x, pos.y, editNode.width, editNode.height, radius);
+        ctx.strokeStyle = this.theme.interaction.selectionShadow;
+        ctx.lineWidth = 5.5 * invZ;
+        ctx.stroke();
+        ctx.strokeStyle = this.theme.interaction.selectionColor;
+        ctx.lineWidth = 2 * invZ;
         ctx.stroke();
         ctx.restore();
       }
@@ -1330,10 +1391,11 @@ export class ThreeLayerRenderer {
     canvas.style.width = '100%';
     canvas.style.height = '100%';
     canvas.style.zIndex = String(zIndex);
-    // Keep all 3 GPU canvas layers non-hit-testable; the solid DOM container owns
-    // pointer events and CSS cursor state to prevent macOS canvas-surface cursor flicker.
+    // Keep all 3 GPU canvas layers non-hit-testable & promoted to dedicated compositor layers;
+    // the solid DOM container owns pointer events and CSS cursor state.
     canvas.style.pointerEvents = 'none';
     canvas.style.cursor = 'inherit';
+    canvas.style.transform = 'translateZ(0)';
     canvas.style.display = 'block';
     container.appendChild(canvas);
     return canvas;

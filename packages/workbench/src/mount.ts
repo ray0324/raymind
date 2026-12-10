@@ -521,18 +521,53 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     }
   });
 
-  // Live telemetry & zoom label
+  // Live telemetry & zoom label (strictly diffed to avoid redundant DOM text writes during panning)
+  let lastZoomText = '';
   engine.on('viewportChange', ({ zoom }) => {
-    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    const nextZoomText = `${Math.round(zoom * 100)}%`;
+    if (nextZoomText !== lastZoomText) {
+      lastZoomText = nextZoomText;
+      zoomLabel.textContent = nextZoomText;
+    }
   });
 
+  let lastHudFps = '';
+  let lastHudTotal = '';
+  let lastHudVisible = '';
+  let lastHudDraws = '';
+  let lastHudRenderMs = '';
+  let lastHudLayoutMs = '';
   engine.on('metrics', (m) => {
-    hudFps.textContent = String(m.fps);
-    hudTotal.textContent = m.totalNodes.toLocaleString();
-    hudVisible.textContent = m.visibleNodes.toLocaleString();
-    hudDraws.textContent = String(m.drawCalls);
-    hudRenderMs.textContent = m.lastRenderMs.toFixed(1);
-    hudLayoutMs.textContent = m.lastLayoutMs.toFixed(1);
+    const fpsText = String(m.fps);
+    if (fpsText !== lastHudFps) {
+      lastHudFps = fpsText;
+      hudFps.textContent = fpsText;
+    }
+    const totalText = m.totalNodes.toLocaleString();
+    if (totalText !== lastHudTotal) {
+      lastHudTotal = totalText;
+      hudTotal.textContent = totalText;
+    }
+    const visibleText = m.visibleNodes.toLocaleString();
+    if (visibleText !== lastHudVisible) {
+      lastHudVisible = visibleText;
+      hudVisible.textContent = visibleText;
+    }
+    const drawsText = String(m.drawCalls);
+    if (drawsText !== lastHudDraws) {
+      lastHudDraws = drawsText;
+      hudDraws.textContent = drawsText;
+    }
+    const renderText = m.lastRenderMs.toFixed(1);
+    if (renderText !== lastHudRenderMs) {
+      lastHudRenderMs = renderText;
+      hudRenderMs.textContent = renderText;
+    }
+    const layoutText = m.lastLayoutMs.toFixed(1);
+    if (layoutText !== lastHudLayoutMs) {
+      lastHudLayoutMs = layoutText;
+      hudLayoutMs.textContent = layoutText;
+    }
   });
 
   // Shared imperative controllers (also exposed on WorkbenchHandle for desktop native menu bar!)

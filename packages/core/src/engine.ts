@@ -73,16 +73,22 @@ const CURSOR_STYLE_ATTR = 'data-mindmap-cursor-styles';
 
 function ensureCursorStyles(): void {
   if (typeof document === 'undefined' || !document.head) return;
-  if (document.head.querySelector(`style[${CURSOR_STYLE_ATTR}]`)) return;
-  const style = document.createElement('style');
-  style.setAttribute(CURSOR_STYLE_ATTR, '');
-  style.textContent = [
+  const rules = [
     '[data-mm-cursor="default"] { cursor: default; }',
     '[data-mm-cursor="pointer"] { cursor: pointer; }',
     '[data-mm-cursor="grab"] { cursor: -webkit-grab; cursor: grab; }',
     '[data-mm-cursor="grabbing"] { cursor: -webkit-grabbing; cursor: grabbing; }',
-    ':root[data-mm-drag-cursor="grabbing"], :root[data-mm-drag-cursor="grabbing"] * { cursor: -webkit-grabbing !important; cursor: grabbing !important; }',
   ].join('\n');
+  const existing = document.head.querySelector<HTMLStyleElement>(`style[${CURSOR_STYLE_ATTR}]`);
+  if (existing) {
+    if (existing.textContent !== rules) {
+      existing.textContent = rules;
+    }
+    return;
+  }
+  const style = document.createElement('style');
+  style.setAttribute(CURSOR_STYLE_ATTR, '');
+  style.textContent = rules;
   document.head.appendChild(style);
 }
 
@@ -154,6 +160,10 @@ export class MindmapEngine {
   private lastCursor: CanvasCursorKind | '' = '';
   private containerRect = { left: 0, top: 0 };
   private inputSuspended = false;
+  private activePointerId: number | null = null;
+  private isWheelMoving = false;
+  private wheelSettleTimer: ReturnType<typeof setTimeout> | null = null;
+  private fastMotionPainted = false;
 
   // Render scheduling (zero CPU when idle!)
   private gridDirty = true;
@@ -199,6 +209,7 @@ export class MindmapEngine {
       this.container.style.position = 'relative';
     }
     this.container.style.overflow = 'hidden';
+    this.container.style.contain = 'layout style paint';
     this.container.style.userSelect = 'none';
     (this.container.style as CSSStyleDeclaration & { webkitUserSelect?: string }).webkitUserSelect =
       'none';
@@ -276,6 +287,7 @@ export class MindmapEngine {
     this.container.addEventListener('pointerdown', this.handlePointerDown);
     window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointercancel', this.handlePointerUp);
     this.container.addEventListener('dblclick', this.handleDoubleClick);
     this.container.addEventListener('wheel', this.handleWheel, { passive: false });
     this.container.addEventListener('contextmenu', this.handleContextMenu);
@@ -426,7 +438,7 @@ export class MindmapEngine {
       this.drag = null;
       this.hoveredId = null;
       this.hoveredToggleId = null;
-      this.setGlobalDragCursor(false);
+      this.releasePointerCaptureSafe();
     } else {
       this.refreshContainerRect();
       this.updateIdleCursor();
@@ -449,7 +461,7 @@ export class MindmapEngine {
       this.hoveredToggleId = null;
       this.isSpacePressed = false;
       this.spaceUsedForPan = false;
-      this.setGlobalDragCursor(false);
+      this.releasePointerCaptureSafe();
 
       if (this.selectedIds.size > 0) {
         this.selectedIds.clear();
@@ -684,6 +696,7 @@ export class MindmapEngine {
     return (
       this.editor.isEditing() ||
       this.isPanning ||
+      this.isWheelMoving ||
       Boolean(this.marquee) ||
       Boolean(this.drag?.active)
     );
@@ -780,6 +793,10 @@ export class MindmapEngine {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    if (this.wheelSettleTimer !== null) {
+      clearTimeout(this.wheelSettleTimer);
+      this.wheelSettleTimer = null;
+    }
     if (this.dprMediaQuery) {
       this.dprMediaQuery.removeEventListener('change', this.handleDprChange);
       this.dprMediaQuery = null;
@@ -789,6 +806,7 @@ export class MindmapEngine {
     this.container.removeEventListener('pointerdown', this.handlePointerDown);
     window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointercancel', this.handlePointerUp);
     this.container.removeEventListener('dblclick', this.handleDoubleClick);
     this.container.removeEventListener('wheel', this.handleWheel);
     this.container.removeEventListener('contextmenu', this.handleContextMenu);
@@ -796,7 +814,7 @@ export class MindmapEngine {
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleWindowBlur);
     window.removeEventListener('resize', this.refreshContainerRect);
-    this.setGlobalDragCursor(false);
+    this.releasePointerCaptureSafe();
     delete this.container.dataset.mmCursor;
 
     this.editor.destroy();
@@ -892,12 +910,15 @@ export class MindmapEngine {
     }
 
     if (this.staticDirty) {
+      const fastMotion = this.isPanning || this.isWheelMoving || this.animator.isAnimating();
+      this.fastMotionPainted = fastMotion;
       const stats = this.renderer.renderStatic(
         this.camera,
         this.layout.nodes,
         this.spatialIndex,
         this.editor.getEditingNodeId(),
-        posOverrides
+        posOverrides,
+        fastMotion
       );
       this.metrics.visibleNodes = stats.visibleNodes;
       this.metrics.drawCalls = stats.drawCalls;
@@ -961,7 +982,8 @@ export class MindmapEngine {
     // 4. Track true active-burst FPS (works accurately with zero-CPU on-demand rendering)
     const dt = this.lastFrameNow > 0 ? now - this.lastFrameNow : 0;
     this.lastFrameNow = now;
-    if (dt > 1 && dt < 120) {
+    const isContinuousBurst = dt > 1 && dt < 120;
+    if (isContinuousBurst) {
       this.emaFrameMs = this.emaFrameMs * 0.8 + dt * 0.2;
       this.metrics.fps = Math.min(120, Math.max(1, Math.round(1000 / Math.max(8, this.emaFrameMs))));
     } else {
@@ -971,7 +993,9 @@ export class MindmapEngine {
     }
     this.metrics.lastRenderMs = totalPaintMs;
 
-    if (now - this.lastMetricsEmit >= 120 || !this.animator.isAnimating()) {
+    // Strictly throttle HUD metrics updates to <= ~6Hz during active panning/scrolling
+    // so DOM mutations never trigger per-frame style/layout churn in Chrome.
+    if (now - this.lastMetricsEmit >= 160 || (!isContinuousBurst && !this.isPanning && !this.isWheelMoving)) {
       this.lastMetricsEmit = now;
       this.emit('metrics', { ...this.metrics });
     }
@@ -984,6 +1008,11 @@ export class MindmapEngine {
       this.overlayDirty ||
       this.viewportDirty
     ) {
+      this.scheduleFrame();
+    } else if (this.fastMotionPainted && !this.isPanning && !this.isWheelMoving) {
+      // Restore full card shadows on a single crisp idle frame after camera animation completes
+      this.fastMotionPainted = false;
+      this.staticDirty = true;
       this.scheduleFrame();
     }
   };
@@ -1149,13 +1178,45 @@ export class MindmapEngine {
     this.container.dataset.mmCursor = next;
   }
 
-  private setGlobalDragCursor(active: boolean): void {
-    if (typeof document === 'undefined') return;
-    if (active) {
-      document.documentElement.dataset.mmDragCursor = 'grabbing';
-    } else if (document.documentElement.dataset.mmDragCursor) {
-      delete document.documentElement.dataset.mmDragCursor;
+  private capturePointerSafe(pointerId: number): void {
+    this.activePointerId = pointerId;
+    try {
+      this.container.setPointerCapture(pointerId);
+    } catch {
+      // Ignore synthetic events without active browser pointer id
     }
+  }
+
+  private releasePointerCaptureSafe(): void {
+    if (this.activePointerId === null) return;
+    const pid = this.activePointerId;
+    this.activePointerId = null;
+    try {
+      if (this.container.hasPointerCapture(pid)) {
+        this.container.releasePointerCapture(pid);
+      }
+    } catch {
+      // Ignore already-released pointer captures
+    }
+  }
+
+  private markWheelMoving(): void {
+    if (!this.isWheelMoving) {
+      this.isWheelMoving = true;
+      this.emit('interactionChange', { active: true });
+    }
+    if (this.wheelSettleTimer !== null) {
+      clearTimeout(this.wheelSettleTimer);
+    }
+    this.wheelSettleTimer = setTimeout(() => {
+      this.wheelSettleTimer = null;
+      this.isWheelMoving = false;
+      this.emit('interactionChange', { active: false });
+      if (this.fastMotionPainted) {
+        this.fastMotionPainted = false;
+        this.requestRender({ static: true });
+      }
+    }, 140);
   }
 
   private updateIdleCursor(): void {
@@ -1254,16 +1315,19 @@ export class MindmapEngine {
       const clampedDelta = Math.max(-120, Math.min(120, e.deltaY));
       const factor = Math.exp(-clampedDelta * sensitivity);
       if (this.camera.zoomAt(screen.x, screen.y, factor)) {
+        this.markWheelMoving();
         this.syncEditorToCamera();
-        this.requestRender({ grid: true, static: true, overlay: true, viewport: true });
+        this.requestRender({ grid: this.showGrid, static: true, overlay: true, viewport: true });
       }
     } else {
       // Smooth two-finger pan or mouse wheel pan
       const dx = e.shiftKey && Math.abs(e.deltaX) < 1 ? e.deltaY : e.deltaX;
       const dy = e.shiftKey && Math.abs(e.deltaX) < 1 ? 0 : e.deltaY;
+      if (dx === 0 && dy === 0) return;
+      this.markWheelMoving();
       this.camera.panBy(-dx, -dy);
       this.syncEditorToCamera();
-      this.requestRender({ grid: true, static: true, overlay: true, viewport: true });
+      this.requestRender({ grid: this.showGrid, static: true, overlay: true, viewport: true });
     }
   };
 
@@ -1300,8 +1364,8 @@ export class MindmapEngine {
       this.isPanning = true;
       if (this.isSpacePressed) this.spaceUsedForPan = true;
       this.panLastScreen = screen;
+      this.capturePointerSafe(e.pointerId);
       this.setCursor('grabbing');
-      this.setGlobalDragCursor(true);
       this.emit('interactionChange', { active: true });
       return;
     }
@@ -1384,18 +1448,20 @@ export class MindmapEngine {
     }
 
     const screen = this.getLocalScreenPoint(e);
-    const world = this.camera.screenToWorld(screen.x, screen.y);
 
-    // Active Pan
+    // Active Pan (hot path: skip world projection & grid redraw when hidden)
     if (this.isPanning) {
       const dx = screen.x - this.panLastScreen.x;
       const dy = screen.y - this.panLastScreen.y;
+      if (dx === 0 && dy === 0) return;
       this.panLastScreen = screen;
       this.camera.panBy(dx, dy);
       this.syncEditorToCamera();
-      this.requestRender({ grid: true, static: true, overlay: true, viewport: true });
+      this.requestRender({ grid: this.showGrid, static: true, overlay: true, viewport: true });
       return;
     }
+
+    const world = this.camera.screenToWorld(screen.x, screen.y);
 
     // Active Marquee Selection
     if (this.marquee) {
@@ -1422,8 +1488,8 @@ export class MindmapEngine {
       );
       if (!this.drag.active && dist >= 6) {
         this.drag.active = true;
+        this.capturePointerSafe(e.pointerId);
         this.setCursor('grabbing');
-        this.setGlobalDragCursor(true);
         this.emit('interactionChange', { active: true });
       }
       if (this.drag.active) {
@@ -1471,14 +1537,20 @@ export class MindmapEngine {
   private handlePointerUp = (): void => {
     if (this.isPanning) {
       this.isPanning = false;
-      this.setGlobalDragCursor(false);
+      this.releasePointerCaptureSafe();
       this.updateIdleCursor();
       this.emit('interactionChange', { active: false });
+      if (this.fastMotionPainted) {
+        this.fastMotionPainted = false;
+        this.requestRender({ static: true });
+      }
+      this.emit('metrics', { ...this.metrics });
       return;
     }
 
     if (this.marquee) {
       this.marquee = null;
+      this.releasePointerCaptureSafe();
       this.emit('interactionChange', { active: false });
       this.requestRender({ overlay: true });
       return;
@@ -1487,7 +1559,7 @@ export class MindmapEngine {
     if (this.drag) {
       const dragState = this.drag;
       this.drag = null;
-      this.setGlobalDragCursor(false);
+      this.releasePointerCaptureSafe();
       this.updateIdleCursor();
 
       if (dragState.active && dragState.dropTarget) {
@@ -1656,7 +1728,7 @@ export class MindmapEngine {
       this.isSpacePressed = false;
       this.spaceUsedForPan = false;
       this.isPanning = false;
-      this.setGlobalDragCursor(false);
+      this.releasePointerCaptureSafe();
       this.updateIdleCursor();
     }
   };

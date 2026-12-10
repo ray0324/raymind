@@ -40,6 +40,10 @@ export class NodePopoverController {
   private suppressedByContextMenu = false;
   private selectedIds: NodeId[] = [];
   private rafScheduled = false;
+  private isVisible = false;
+  private lastLeft = Number.NaN;
+  private lastTop = Number.NaN;
+  private lastPlacedBelow = false;
 
   constructor(engine: MindmapEngine, doc: MindmapDocument) {
     this.engine = engine;
@@ -73,7 +77,18 @@ export class NodePopoverController {
       this.scheduleSync(true);
     });
 
-    this.engine.on('viewportChange', () => this.scheduleSync(false));
+    this.engine.on('viewportChange', () => {
+      if (
+        this.suppressedByContextMenu ||
+        this.engine.getDragMode() === 'pan' ||
+        this.engine.isInteracting() ||
+        this.selectedIds.length === 0
+      ) {
+        this.hide();
+        return;
+      }
+      this.scheduleSync(false);
+    });
     this.engine.on('layoutChange', () => this.scheduleSync(true));
     this.engine.on('themeChange', () => this.scheduleSync(true));
     this.engine.on('editStart', () => {
@@ -139,6 +154,8 @@ export class NodePopoverController {
   }
 
   private hide(): void {
+    if (!this.isVisible) return;
+    this.isVisible = false;
     this.rootEl.classList.add('hidden');
   }
 
@@ -188,7 +205,10 @@ export class NodePopoverController {
       return;
     }
 
-    this.rootEl.classList.remove('hidden');
+    if (!this.isVisible) {
+      this.isVisible = true;
+      this.rootEl.classList.remove('hidden');
+    }
 
     const barW = this.barEl.offsetWidth || 260;
     const barH = this.barEl.offsetHeight || 34;
@@ -216,9 +236,20 @@ export class NodePopoverController {
     const padX = 12;
     const left = Math.max(padX, Math.min(window.innerWidth - barW - padX, centerX - barW * 0.5));
 
-    this.rootEl.style.left = `${Math.round(left)}px`;
-    this.rootEl.style.top = `${Math.round(top)}px`;
-    this.rootEl.classList.toggle('placed-below', placedBelow);
+    const roundedLeft = Math.round(left);
+    const roundedTop = Math.round(top);
+    if (roundedLeft !== this.lastLeft) {
+      this.lastLeft = roundedLeft;
+      this.rootEl.style.left = `${roundedLeft}px`;
+    }
+    if (roundedTop !== this.lastTop) {
+      this.lastTop = roundedTop;
+      this.rootEl.style.top = `${roundedTop}px`;
+    }
+    if (placedBelow !== this.lastPlacedBelow) {
+      this.lastPlacedBelow = placedBelow;
+      this.rootEl.classList.toggle('placed-below', placedBelow);
+    }
 
     // Position sub-panel cleanly so it never clips off the bottom or sides
     if (this.activePanel) {
