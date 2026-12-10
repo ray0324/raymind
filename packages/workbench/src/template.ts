@@ -145,16 +145,13 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0): string {
           aria-label="显示/隐藏网格点"
           aria-pressed="true"
         >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="none">
-            <circle cx="5.5" cy="5.5" r="1.7" />
-            <circle cx="12" cy="5.5" r="1.7" />
-            <circle cx="18.5" cy="5.5" r="1.7" />
-            <circle cx="5.5" cy="12" r="1.7" />
-            <circle cx="12" cy="12" r="1.7" />
-            <circle cx="18.5" cy="12" r="1.7" />
-            <circle cx="5.5" cy="18.5" r="1.7" />
-            <circle cx="12" cy="18.5" r="1.7" />
-            <circle cx="18.5" cy="18.5" r="1.7" />
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M4 7H20" />
+            <path d="M4 12H20" />
+            <path d="M4 17H20" />
+            <path d="M7 4V20" />
+            <path d="M12 4V20" />
+            <path d="M17 4V20" />
           </svg>
         </button>
         <button
