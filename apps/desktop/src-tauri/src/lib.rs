@@ -195,7 +195,7 @@ fn build_native_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         ],
     )?;
 
-    let view_outline = MenuItem::with_id(app, "toggle-outline", "切换大纲视图", true, Some("CmdOrCtrl+\\"))?;
+    let view_outline = MenuItem::with_id(app, "toggle-outline", "切换脑图 / 大纲模式", true, Some("CmdOrCtrl+\\"))?;
     let view_fit = MenuItem::with_id(app, "fit-view", "适应画布居中", true, Some("CmdOrCtrl+0"))?;
     let view_zoom_in = MenuItem::with_id(app, "zoom-in", "放大", true, Some("CmdOrCtrl+="))?;
     let view_zoom_out = MenuItem::with_id(app, "zoom-out", "缩小", true, Some("CmdOrCtrl+-"))?;

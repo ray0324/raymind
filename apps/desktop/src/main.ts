@@ -50,21 +50,31 @@ async function main(): Promise<void> {
         void workbench.exportFile('json');
         break;
       case 'undo':
-        if (isEditableElement(document.activeElement)) {
+        if (workbench.getViewMode() === 'outline') {
+          if (!workbench.isWelcomeVisible()) {
+            workbench.flushPendingEdits();
+            workbench.doc.undo();
+          }
+        } else if (isEditableElement(document.activeElement)) {
           document.execCommand('undo');
         } else if (!workbench.engine.isInputSuspended()) {
           workbench.doc.undo();
         }
         break;
       case 'redo':
-        if (isEditableElement(document.activeElement)) {
+        if (workbench.getViewMode() === 'outline') {
+          if (!workbench.isWelcomeVisible()) {
+            workbench.flushPendingEdits();
+            workbench.doc.redo();
+          }
+        } else if (isEditableElement(document.activeElement)) {
           document.execCommand('redo');
         } else if (!workbench.engine.isInputSuspended()) {
           workbench.doc.redo();
         }
         break;
       case 'toggle-outline':
-        if (!workbench.engine.isInputSuspended()) {
+        if (!workbench.isWelcomeVisible()) {
           workbench.toggleOutline();
         }
         break;

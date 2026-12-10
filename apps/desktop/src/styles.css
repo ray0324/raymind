@@ -37,7 +37,7 @@
   max-width: calc(100vw - 168px);
 }
 
-/* Keep outline drawer header comfortably below the 60px titlebar drag strip */
-.outline-panel {
-  padding-top: 64px;
+/* Keep full-page outliner document sheet comfortably clear of the 60px titlebar gradient */
+.outline-stage {
+  padding-top: 84px;
 }

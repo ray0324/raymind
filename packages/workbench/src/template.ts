@@ -133,7 +133,6 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
       <div class="toolbar-divider"></div>
 
       <div class="toolbar-group">
-        <button class="tb-btn" id="btn-toggle-outline" title="切换大纲双向视图">☰ 大纲</button>
         <div class="dropdown">
           <button class="tb-btn" id="btn-import-menu">导入 ▾</button>
           <div class="dropdown-menu" id="import-menu">
@@ -156,23 +155,58 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
       </div>
     </header>
 
-    <!-- Main workspace: Outline sidebar + Infinite Canvas -->
+    <!-- Main workspace: Mindmap Infinite Canvas ⇄ Full-Page Outliner -->
     <main class="workspace">
-      <aside class="outline-panel hidden" id="outline-panel">
-        <div class="outline-header">
-          <span>大纲视图（双向实时同步）</span>
-          <button class="outline-close" id="btn-close-outline" title="收起大纲">✕</button>
-        </div>
-        <div class="outline-hint">Enter 新增同级 · Tab 缩进 · Shift+Tab 反缩进</div>
-        <div class="outline-body" id="outline-body"></div>
-      </aside>
-
       <section class="canvas-stage" id="canvas-container"></section>
+
+      <section class="outline-stage hidden" id="outline-panel" aria-label="大纲模式">
+        <div class="outline-sheet">
+          <div class="outline-body" id="outline-body"></div>
+        </div>
+      </section>
     </main>
 
-    <!-- Bottom-left vertical toolbar (Undo / Redo / Structure / Theme / Grid / Color Mode) -->
+    <!-- Bottom-left vertical toolbar (View Mode / Undo / Redo / Structure / Theme / Grid / Color Mode) -->
     <div class="left-tool-dock" id="left-tool-dock">
       <div class="left-tool-rail" role="toolbar" aria-label="快捷工具栏" aria-orientation="vertical">
+        <div class="view-mode-switch" role="group" aria-label="视图模式切换">
+          <button
+            class="view-mode-btn active"
+            id="btn-mode-mindmap"
+            type="button"
+            data-view-mode="mindmap"
+            title="脑图模式 (⌘\)"
+            aria-label="脑图模式"
+            aria-pressed="true"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2.75" y="9.25" width="6.25" height="5.5" rx="1.6" />
+              <rect x="15" y="4" width="6.25" height="4.75" rx="1.5" />
+              <rect x="15" y="15.25" width="6.25" height="4.75" rx="1.5" />
+              <path d="M9 12h2c1.4 0 1.4-5.6 4-5.6" />
+              <path d="M9 12h2c1.4 0 1.4 5.6 4 5.6" />
+            </svg>
+          </button>
+          <button
+            class="view-mode-btn"
+            id="btn-mode-outline"
+            type="button"
+            data-view-mode="outline"
+            title="大纲模式 (⌘\)"
+            aria-label="大纲模式"
+            aria-pressed="false"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="5" cy="6.5" r="1.45" fill="currentColor" stroke="none" />
+              <path d="M9.5 6.5H20" />
+              <circle cx="8.75" cy="12" r="1.3" fill="currentColor" stroke="none" />
+              <path d="M12.75 12H20" />
+              <circle cx="8.75" cy="17.5" r="1.3" fill="currentColor" stroke="none" />
+              <path d="M12.75 17.5H18.5" />
+            </svg>
+          </button>
+        </div>
+        <div class="left-rail-sep" aria-hidden="true"></div>
         <button class="left-rail-btn" id="btn-undo" type="button" title="撤销 (⌘Z)" aria-label="撤销">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M9 14L4 9l5-5" />
@@ -510,6 +544,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
           <div><kbd>双击</kbd> / <kbd>Space</kbd> / <kbd>F2</kbd> 编辑节点</div>
           <div><kbd>方向键</kbd> 空间树形导航</div>
           <div><kbd>⌘</kbd>+<kbd>/</kbd> 折叠 / 展开子树</div>
+          <div><kbd>⌘</kbd>+<kbd>\</kbd> 切换脑图 / 大纲模式</div>
           <div><kbd>Delete</kbd> / <kbd>⌫</kbd> 删除选中节点</div>
           <div><kbd>⌘Z</kbd> / <kbd>⌘⇧Z</kbd> 撤销 / 重做</div>
           <div><kbd>⌘0</kbd> 一键居中适应画布</div>

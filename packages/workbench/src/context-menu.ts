@@ -268,7 +268,8 @@ export class ContextMenuController {
         },
       },
       {
-        label: '切换大纲视图',
+        label: '切换到大纲模式',
+        shortcut: '⌘\\',
         onSelect: () => this.callbacks.onToggleOutline(),
       },
     ];
