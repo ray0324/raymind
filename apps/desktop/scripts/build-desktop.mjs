@@ -19,7 +19,26 @@ const tauriConf = JSON.parse(readFileSync(join(tauriDir, 'tauri.conf.json'), 'ut
 
 const productName = tauriConf.productName || 'Mindmap Studio';
 const version = tauriConf.version || '0.1.0';
+const bundleIdentifier = tauriConf.identifier || 'com.mindmap.studio';
 const skipTauriBuild = process.argv.includes('--dmg-only');
+
+function ensureMacAppSignature(appPath) {
+  // Strip any Finder / resource-fork extended attributes before signing or packing
+  execFileSync('xattr', ['-cr', appPath], { stdio: 'inherit' });
+
+  // When no Apple Developer certificate is configured, replace Cargo's partial linker-only
+  // ad-hoc signature ("Info.plist=not bound", "Sealed Resources=none") with a complete
+  // bundle-level ad-hoc seal so codesign --verify passes cleanly.
+  if (!process.env.APPLE_SIGNING_IDENTITY) {
+    execFileSync(
+      'codesign',
+      ['--force', '--deep', '--sign', '-', '--identifier', bundleIdentifier, appPath],
+      { stdio: 'inherit' }
+    );
+  }
+
+  execFileSync('codesign', ['--verify', '--deep', '--strict', appPath], { stdio: 'inherit' });
+}
 
 function runTauriBuild(extraArgs = []) {
   const tauriBin = join(desktopDir, 'node_modules', '.bin', process.platform === 'win32' ? 'tauri.cmd' : 'tauri');
@@ -39,6 +58,8 @@ function packMacDmgOffline() {
   if (!existsSync(appPath)) {
     throw new Error(`Built app bundle not found at: ${appPath}`);
   }
+
+  ensureMacAppSignature(appPath);
 
   // Clean up any stray temp rw.*.dmg from previous failed bundle_dmg.sh runs
   for (const name of readdirSync(macosDir)) {
