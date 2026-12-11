@@ -1489,10 +1489,11 @@ kbd {
 }
 
 .mm-pop-btn {
-  height: 26px;
+  position: relative;
+  height: 28px;
   padding: 0 8px;
   border: none;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
   color: var(--text-primary);
   font-family: inherit;
@@ -1501,12 +1502,22 @@ kbd {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   transition: background 0.12s ease, color 0.12s ease;
 }
 
+.mm-pop-btn.icon-only {
+  width: 28px;
+  padding: 0;
+}
+
 .mm-pop-btn:hover {
   background: var(--hover-bg);
+}
+
+.mm-pop-btn.has-value {
+  color: var(--brand);
 }
 
 .mm-pop-btn.active {
@@ -1522,20 +1533,29 @@ kbd {
   background: rgba(229, 72, 77, 0.1);
 }
 
-.mm-pop-btn-prog {
-  width: 76px;
-  justify-content: center;
-  font-variant-numeric: tabular-nums;
+.mm-pop-prio-text {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
 }
 
-.mm-pop-btn-prog svg {
-  flex-shrink: 0;
-}
-
-.mm-pop-btn-prog span {
-  display: inline-block;
-  width: 36px;
-  text-align: left;
+.mm-pop-corner-count {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 99px;
+  background: var(--brand);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  text-align: center;
+  box-shadow: 0 0 0 1.5px var(--surface-solid);
+  pointer-events: none;
 }
 
 .mm-pop-sep {

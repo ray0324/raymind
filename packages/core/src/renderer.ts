@@ -473,6 +473,14 @@ export interface StaticRenderStats {
   renderMs: number;
 }
 
+interface CachedTaperedGeometry<T> {
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  geom: T;
+}
+
 export function getNodePos(node: LayoutNode, overrides: Map<NodeId, Point> | null): Point {
   if (overrides) {
     const p = overrides.get(node.id);
@@ -563,8 +571,11 @@ export class ThreeLayerRenderer {
   private edgeProfile: EdgeProfile;
   private readonly dotGrid: DotGridLayer;
   private overlayHasContent = true;
-  private taperedCurveCache = new WeakMap<LayoutNode, TaperedTrunkGeometry>();
-  private taperedOrthoCache = new WeakMap<LayoutNode, TaperedOrthogonalTrunkGeometry>();
+  private taperedCurveCache = new WeakMap<LayoutNode, CachedTaperedGeometry<TaperedTrunkGeometry>>();
+  private taperedOrthoCache = new WeakMap<
+    LayoutNode,
+    CachedTaperedGeometry<TaperedOrthogonalTrunkGeometry>
+  >();
   private tagWidthCache = new Map<string, number>();
 
   constructor(
@@ -762,10 +773,27 @@ export class ThreeLayerRenderer {
         const ortho = computeOrthogonalEdgeGeometry(e);
         if (child.depth === 1 && this.edgeProfile === 'tapered') {
           const batch = getTaperedBatch(child.branchColor.main);
-          let geom = !posOverrides ? this.taperedOrthoCache.get(child) : undefined;
-          if (!geom) {
+          const cached = !posOverrides ? this.taperedOrthoCache.get(child) : undefined;
+          let geom: TaperedOrthogonalTrunkGeometry;
+          if (
+            cached &&
+            cached.startX === e.startX &&
+            cached.startY === e.startY &&
+            cached.endX === e.endX &&
+            cached.endY === e.endY
+          ) {
+            geom = cached.geom;
+          } else {
             geom = computeTaperedOrthogonalTrunkGeometry(ortho, this.theme);
-            if (!posOverrides) this.taperedOrthoCache.set(child, geom);
+            if (!posOverrides) {
+              this.taperedOrthoCache.set(child, {
+                startX: e.startX,
+                startY: e.startY,
+                endX: e.endX,
+                endY: e.endY,
+                geom,
+              });
+            }
           }
           traceTaperedOrthogonalTrunk(batch.path, geom);
           return;
@@ -779,10 +807,27 @@ export class ThreeLayerRenderer {
 
       if (child.depth === 1 && this.edgeProfile === 'tapered') {
         const batch = getTaperedBatch(child.branchColor.main);
-        let geom = !posOverrides ? this.taperedCurveCache.get(child) : undefined;
-        if (!geom) {
+        const cached = !posOverrides ? this.taperedCurveCache.get(child) : undefined;
+        let geom: TaperedTrunkGeometry;
+        if (
+          cached &&
+          cached.startX === e.startX &&
+          cached.startY === e.startY &&
+          cached.endX === e.endX &&
+          cached.endY === e.endY
+        ) {
+          geom = cached.geom;
+        } else {
           geom = computeTaperedTrunkGeometry(e, this.theme);
-          if (!posOverrides) this.taperedCurveCache.set(child, geom);
+          if (!posOverrides) {
+            this.taperedCurveCache.set(child, {
+              startX: e.startX,
+              startY: e.startY,
+              endX: e.endX,
+              endY: e.endY,
+              geom,
+            });
+          }
         }
         traceTaperedTrunk(batch.path, geom);
         return;

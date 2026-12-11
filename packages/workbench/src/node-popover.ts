@@ -5,24 +5,39 @@ export type PopoverSubPanel = 'priority' | 'progress' | 'tag' | null;
 
 const PRIORITY_OPTIONS: readonly PriorityLevel[] = ['P0', 'P1', 'P2', 'P3'];
 
+const ADD_CHILD_SVG =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="7.5" height="5.5" rx="1.5" /><path d="M6.75 9.5V16a2 2 0 0 0 2 2H12.5" /><path d="M17.5 14v8" /><path d="M13.5 18h8" /></svg>';
+
+const ADD_SIBLING_SVG =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5v11a2 2 0 0 0 2 2h4" /><path d="M4.5 8h4" /><rect x="8.5" y="5" width="11.5" height="6" rx="1.6" /><path d="M15.5 14v8" /><path d="M11.5 18h8" /></svg>';
+
+const PRIORITY_SVG =
+  '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 13.75V2.75" /><path d="M3.5 3.25h8.25l-1.9 2.75 1.9 2.75H3.5" /></svg>';
+
+const TAG_SVG =
+  '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.2 2.5L4.8 13.5" /><path d="M11.2 2.5L9.8 13.5" /><path d="M2.8 6h10.8" /><path d="M2.4 10h10.8" /></svg>';
+
+const DELETE_SVG =
+  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6h17" /><path d="M8.5 6V4.5A1.5 1.5 0 0 1 10 3h4a1.5 1.5 0 0 1 1.5 1.5V6" /><path d="M6.5 6l1 13.5A1.8 1.8 0 0 0 9.3 21h5.4a1.8 1.8 0 0 0 1.8-1.5L17.5 6" /><path d="M10.25 10.5v6" /><path d="M13.75 10.5v6" /></svg>';
+
 const TAG_REMOVE_SVG =
   '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6"/></svg>';
 
-function createProgressSvg(pct: number): string {
+function createProgressSvg(pct: number, size = 14): string {
   const r = 6;
   const cx = 7;
   const cy = 7;
   if (pct <= 0) {
-    return `<svg width="14" height="14" viewBox="0 0 14 14"><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.55"/></svg>`;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 14 14" aria-hidden="true"><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="currentColor" stroke-width="1.45" opacity="0.72"/></svg>`;
   }
   if (pct >= 100) {
-    return `<svg width="14" height="14" viewBox="0 0 14 14"><circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor"/></svg>`;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 14 14" aria-hidden="true"><circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor"/></svg>`;
   }
   const angle = (pct / 100) * Math.PI * 2 - Math.PI * 0.5;
   const ex = cx + r * Math.cos(angle);
   const ey = cy + r * Math.sin(angle);
   const largeArc = pct > 50 ? 1 : 0;
-  return `<svg width="14" height="14" viewBox="0 0 14 14"><circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor" opacity="0.18"/><path d="M ${cx} ${cy} L ${cx} ${cy - r} A ${r} ${r} 0 ${largeArc} 1 ${ex.toFixed(2)} ${ey.toFixed(2)} Z" fill="currentColor"/></svg>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 14 14" aria-hidden="true"><circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor" opacity="0.18"/><path d="M ${cx} ${cy} L ${cx} ${cy - r} A ${r} ${r} 0 ${largeArc} 1 ${ex.toFixed(2)} ${ey.toFixed(2)} Z" fill="currentColor"/></svg>`;
 }
 
 /**
@@ -316,11 +331,13 @@ export class NodePopoverController {
 
     if (isSingle) {
       this.barEl.appendChild(
-        this.makeBarButton('+ 子', '添加子节点 (Tab)', () => this.engine.addChildToSelected())
+        this.makeIconButton(ADD_CHILD_SVG, '添加子节点 (Tab)', () =>
+          this.engine.addChildToSelected()
+        )
       );
       if (!isRootOnly) {
         this.barEl.appendChild(
-          this.makeBarButton('+ 同级', '添加同级节点 (Enter)', () =>
+          this.makeIconButton(ADD_SIBLING_SVG, '添加同级节点 (Enter)', () =>
             this.engine.addSiblingToSelected('after')
           )
         );
@@ -328,10 +345,13 @@ export class NodePopoverController {
       this.barEl.appendChild(this.makeDivider());
     }
 
-    // Priority button (shows active priority chip if set)
-    const prioBtn = this.makeBarButton(
-      primaryNode.priority ?? '优先级',
-      '设置优先级',
+    // Priority icon button (shows compact colored P0-P3 chip when assigned)
+    const prioTitle = primaryNode.priority
+      ? `优先级：${primaryNode.priority}（点击修改）`
+      : '设置优先级';
+    const prioBtn = this.makeIconButton(
+      primaryNode.priority ? `<span class="mm-pop-prio-text">${primaryNode.priority}</span>` : PRIORITY_SVG,
+      prioTitle,
       () => this.togglePanel('priority'),
       this.activePanel === 'priority'
     );
@@ -339,52 +359,46 @@ export class NodePopoverController {
       const pt = theme.priorities[primaryNode.priority];
       prioBtn.style.background = pt.bg;
       prioBtn.style.color = pt.color;
-      prioBtn.style.fontWeight = '600';
     }
     this.barEl.appendChild(prioBtn);
 
-    // Progress button (fixed min-width + tabular-nums so percentage changes never shift the bar)
-    const progLabel =
-      typeof primaryNode.progress === 'number' ? `${primaryNode.progress}%` : '进度';
-    const progBtn = this.makeBarButton(
-      progLabel,
-      '设置完成进度',
+    // Progress pie icon button (constant 28×28 slot — zero bar shift while scrubbing slider)
+    const hasProgress = typeof primaryNode.progress === 'number';
+    const progTitle = hasProgress ? `完成进度：${primaryNode.progress}%` : '设置完成进度';
+    const progBtn = this.makeIconButton(
+      createProgressSvg(hasProgress ? primaryNode.progress! : 0, 15),
+      progTitle,
       () => this.togglePanel('progress'),
       this.activePanel === 'progress'
     );
-    progBtn.classList.add('mm-pop-btn-prog');
-    if (typeof primaryNode.progress === 'number') {
-      progBtn.innerHTML = `${createProgressSvg(primaryNode.progress)}<span>${primaryNode.progress}%</span>`;
+    if (hasProgress) {
+      progBtn.classList.add('has-value');
     }
     this.barProgressBtn = progBtn;
     this.barEl.appendChild(progBtn);
 
-    // Tag button
+    // Tag icon button (with tiny corner count badge when tags exist)
     const tagCount = primaryNode.tags?.length ?? 0;
-    const tagBtn = this.makeBarButton(
-      tagCount > 0 ? `# ${tagCount}` : '# 标签',
-      '管理标签',
+    const tagTitle = tagCount > 0 ? `管理标签（${tagCount} 个）` : '管理标签';
+    const tagMarkup =
+      tagCount > 0
+        ? `${TAG_SVG}<span class="mm-pop-corner-count">${tagCount > 9 ? '9+' : tagCount}</span>`
+        : TAG_SVG;
+    const tagBtn = this.makeIconButton(
+      tagMarkup,
+      tagTitle,
       () => this.togglePanel('tag'),
       this.activePanel === 'tag'
     );
+    if (tagCount > 0) {
+      tagBtn.classList.add('has-value');
+    }
     this.barEl.appendChild(tagBtn);
 
-    // Collapse toggle (for non-root node with children)
-    if (isSingle && !isRootOnly && primaryNode.children.length > 0) {
-      this.barEl.appendChild(this.makeDivider());
-      this.barEl.appendChild(
-        this.makeBarButton(
-          primaryNode.collapsed ? '展开' : '折叠',
-          '折叠/展开子节点 (⌘/)',
-          () => this.doc.toggleCollapse(primaryId)
-        )
-      );
-    }
-
-    // Delete button
+    // Delete icon button
     if (hasDeletable) {
       this.barEl.appendChild(this.makeDivider());
-      const delBtn = this.makeBarButton('删除', '删除选中节点 (⌫)', () => {
+      const delBtn = this.makeIconButton(DELETE_SVG, '删除选中节点 (⌫)', () => {
         this.activePanel = null;
         this.engine.deleteSelected();
       });
@@ -478,7 +492,9 @@ export class NodePopoverController {
         row.classList.remove('is-unset');
         clearBtn.disabled = false;
         if (this.barProgressBtn) {
-          this.barProgressBtn.innerHTML = `${createProgressSvg(pct)}<span>${pct}%</span>`;
+          this.barProgressBtn.innerHTML = createProgressSvg(pct, 15);
+          this.barProgressBtn.classList.add('has-value');
+          this.barProgressBtn.title = `完成进度：${pct}%`;
         }
       };
 
@@ -707,17 +723,18 @@ export class NodePopoverController {
     }
   }
 
-  private makeBarButton(
-    label: string,
+  private makeIconButton(
+    svgHtml: string,
     title: string,
     onClick: () => void,
     active = false
   ): HTMLButtonElement {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'mm-pop-btn' + (active ? ' active' : '');
+    btn.className = 'mm-pop-btn icon-only' + (active ? ' active' : '');
     btn.title = title;
-    btn.textContent = label;
+    btn.setAttribute('aria-label', title);
+    btn.innerHTML = svgHtml;
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       onClick();
