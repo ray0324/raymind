@@ -1,9 +1,16 @@
-import type { MindmapEngine, MindmapNodeData, MindmapTreeData, NodeId } from '@mindmap/core';
+import type {
+  MindmapEngine,
+  MindmapNodeData,
+  MindmapTreeData,
+  NodeId,
+  PriorityLevel,
+} from '@mindmap/core';
 import type { MindmapDocument } from '@mindmap/store';
 import { getBranchColor } from '@mindmap/theme';
 
 const DEFAULT_MAX_OUTLINE_ROWS = 800;
 const EDIT_COMMIT_DELAY_MS = 600;
+const PRIORITY_OPTIONS: readonly PriorityLevel[] = ['P0', 'P1', 'P2', 'P3'];
 
 function createMiniProgressSvg(pct: number): string {
   const r = 5;
@@ -31,11 +38,14 @@ const PLUS_SVG =
 const CLOSE_SVG =
   '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7" /><path d="M11.5 4.5l-7 7" /></svg>';
 
-const EXPAND_ALL_SVG =
-  '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 3l3.5 3.5" /><path d="M4.5 9.5L8 13l3.5-3.5" /></svg>';
+const PRIORITY_SVG =
+  '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 13.75V2.75" /><path d="M3.5 3.25h8.25l-1.9 2.75 1.9 2.75H3.5" /></svg>';
 
-const COLLAPSE_ALL_SVG =
-  '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3.5L8 7l3.5-3.5" /><path d="M4.5 12.5L8 9l3.5 3.5" /></svg>';
+const TAG_SVG =
+  '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.2 2.5L4.8 13.5" /><path d="M11.2 2.5L9.8 13.5" /><path d="M2.8 6h10.8" /><path d="M2.4 10h10.8" /></svg>';
+
+const TAG_REMOVE_SVG =
+  '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6"/></svg>';
 
 interface PendingTextEdit {
   id: NodeId;
@@ -43,17 +53,26 @@ interface PendingTextEdit {
   draftText: string;
 }
 
+type OutlineMetaPopoverKind = 'priority' | 'tag';
+
+interface ActiveMetaPopover {
+  nodeId: NodeId;
+  kind: OutlineMetaPopoverKind;
+  anchorRect: DOMRect;
+}
+
 /**
  * Full-page bidirectional Outliner Mode sharing the exact same MindmapDocument tree.
- * Features document-style title header, nested vertical tree guide lines, inline metadata
- * badges (priority / progress / tags), keyboard tree navigation (ArrowUp/Down, Tab/Shift+Tab,
- * Enter, Cmd+/), and session-merged Undo commits (zero per-keystroke deep-clone overhead).
+ * Renders a unified tree starting from the root title with aligned structural guide lines,
+ * subtle hover tint, inline Priority & Tag popovers, keyboard navigation (ArrowUp/Down,
+ * Tab/Shift+Tab, Enter, Cmd+/), and session-merged Undo commits.
  */
 export class OutlineViewController {
   private readonly panelEl: HTMLElement;
   private readonly bodyEl: HTMLElement;
   private readonly doc: MindmapDocument;
   private readonly engine: MindmapEngine;
+  private readonly metaPopoverEl: HTMLDivElement;
 
   private isVisible = false;
   private isInternalCommit = false;
@@ -61,6 +80,7 @@ export class OutlineViewController {
   private maxRows = DEFAULT_MAX_OUTLINE_ROWS;
   private pendingEdit: PendingTextEdit | null = null;
   private commitTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeMetaPopover: ActiveMetaPopover | null = null;
   private inputById = new Map<NodeId, HTMLInputElement>();
   private rowById = new Map<NodeId, HTMLElement>();
 
@@ -79,10 +99,17 @@ export class OutlineViewController {
     this.doc = doc;
     this.engine = engine;
 
+    this.metaPopoverEl = document.createElement('div');
+    this.metaPopoverEl.className = 'outline-meta-popover mm-popover-subpanel hidden';
+    this.metaPopoverEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.metaPopoverEl.addEventListener('click', (e) => e.stopPropagation());
+    document.body.appendChild(this.metaPopoverEl);
+
     this.unsubDoc = this.doc.subscribe((ev) => {
       if (ev.kind === 'replace') {
         this.maxRows = DEFAULT_MAX_OUTLINE_ROWS;
         this.discardPendingEdit();
+        this.closeMetaPopover();
       }
       if (!this.isVisible || this.isInternalCommit) return;
       this.render();
@@ -101,12 +128,18 @@ export class OutlineViewController {
         this.render(focusedId ?? undefined, false);
       }
     });
+
+    window.addEventListener('pointerdown', this.handleWindowPointerDown);
+    window.addEventListener('keydown', this.handleWindowKeyDown);
+    window.addEventListener('resize', this.handleRepositionPopover);
+    this.panelEl.addEventListener('scroll', this.handleRepositionPopover, { passive: true });
   }
 
   public setVisible(visible: boolean): void {
     if (this.isVisible === visible) return;
     if (!visible) {
       this.flushPendingEdit();
+      this.closeMetaPopover();
     }
     this.isVisible = visible;
     this.panelEl.classList.toggle('hidden', !visible);
@@ -154,9 +187,15 @@ export class OutlineViewController {
 
   public destroy(): void {
     this.discardPendingEdit();
+    this.closeMetaPopover();
     this.unsubDoc();
     this.unsubSelection();
     this.unsubTheme();
+    window.removeEventListener('pointerdown', this.handleWindowPointerDown);
+    window.removeEventListener('keydown', this.handleWindowKeyDown);
+    window.removeEventListener('resize', this.handleRepositionPopover);
+    this.panelEl.removeEventListener('scroll', this.handleRepositionPopover);
+    this.metaPopoverEl.remove();
     this.inputById.clear();
     this.rowById.clear();
   }
@@ -168,26 +207,42 @@ export class OutlineViewController {
       this.bodyEl.innerHTML = '';
       this.inputById.clear();
       this.rowById.clear();
+      this.closeMetaPopover();
       return;
     }
 
     const theme = this.engine.getTheme();
     const totalNodes = Object.keys(tree.nodes).length;
     const primaryBranchCount = rootNode.children.length;
+    const rootAccent = theme.nodes.root.borderColor ?? theme.nodes.root.backgroundColor;
 
     const frag = document.createDocumentFragment();
     this.inputById.clear();
     this.rowById.clear();
 
-    // 1. Document Header (Root Node as editable Document Title + stats & actions)
-    const docHeader = document.createElement('header');
-    docHeader.className = 'outline-doc-header';
+    // 1. Unified Tree starting from Root Title with continuous structural guide lines
+    const treeContainer = document.createElement('div');
+    treeContainer.className = 'outline-tree';
+    treeContainer.setAttribute('role', 'tree');
+
+    const rootBranchEl = document.createElement('div');
+    rootBranchEl.className = 'outline-branch depth-0';
+    rootBranchEl.style.setProperty('--branch-color', rootAccent);
+    rootBranchEl.setAttribute('role', 'treeitem');
+    rootBranchEl.setAttribute('aria-expanded', 'true');
 
     const titleRow = document.createElement('div');
     titleRow.className =
-      'outline-doc-title-row' + (rootNode.id === this.selectedId ? ' selected' : '');
+      'outline-row outline-doc-title-row' +
+      (rootNode.id === this.selectedId ? ' selected' : '') +
+      (this.activeMetaPopover?.nodeId === rootNode.id ? ' popover-open' : '');
     titleRow.dataset.nodeId = rootNode.id;
     this.rowById.set(rootNode.id, titleRow);
+
+    const rootBullet = document.createElement('span');
+    rootBullet.className = 'outline-root-bullet';
+    rootBullet.style.setProperty('--bullet-color', rootAccent);
+    titleRow.appendChild(rootBullet);
 
     const rootInput = document.createElement('input');
     rootInput.type = 'text';
@@ -199,75 +254,22 @@ export class OutlineViewController {
     this.inputById.set(rootNode.id, rootInput);
     titleRow.appendChild(rootInput);
 
-    const rootBadges = this.buildMetadataBadges(rootNode, theme.nodes.root.borderColor ?? theme.nodes.root.backgroundColor, 0);
+    const rootBadges = this.buildMetadataBadges(rootNode, rootAccent, 0);
     if (rootBadges) {
       titleRow.appendChild(rootBadges);
     }
+
+    titleRow.appendChild(this.buildRowActions(rootNode.id, true, tree.rootId));
     titleRow.addEventListener('click', (e) => {
-      if (e.target === titleRow) rootInput.focus();
+      if ((e.target as HTMLElement).closest('button')) return;
+      if (document.activeElement !== rootInput) {
+        rootInput.focus();
+      }
     });
-    docHeader.appendChild(titleRow);
 
-    // Subtle document meta bar with stats + Expand/Collapse All + Add Primary Branch
-    const metaBar = document.createElement('div');
-    metaBar.className = 'outline-meta-bar';
+    rootBranchEl.appendChild(titleRow);
 
-    const statsEl = document.createElement('span');
-    statsEl.className = 'outline-stats';
-    statsEl.textContent = `${totalNodes.toLocaleString()} 个节点 · ${primaryBranchCount} 个主分支`;
-    metaBar.appendChild(statsEl);
-
-    const actionsEl = document.createElement('div');
-    actionsEl.className = 'outline-toolbar-actions';
-
-    if (primaryBranchCount > 0) {
-      const expandAllBtn = document.createElement('button');
-      expandAllBtn.type = 'button';
-      expandAllBtn.className = 'outline-action-btn';
-      expandAllBtn.innerHTML = `${EXPAND_ALL_SVG}<span>全部展开</span>`;
-      expandAllBtn.title = '展开所有分支';
-      expandAllBtn.addEventListener('click', () => {
-        this.flushPendingEdit();
-        this.doc.setSubtreeCollapsed(rootNode.id, false);
-      });
-
-      const collapseAllBtn = document.createElement('button');
-      collapseAllBtn.type = 'button';
-      collapseAllBtn.className = 'outline-action-btn';
-      collapseAllBtn.innerHTML = `${COLLAPSE_ALL_SVG}<span>全部收起</span>`;
-      collapseAllBtn.title = '收起全部下级分支';
-      collapseAllBtn.addEventListener('click', () => {
-        this.flushPendingEdit();
-        this.doc.setSubtreeCollapsed(rootNode.id, true);
-      });
-
-      actionsEl.appendChild(expandAllBtn);
-      actionsEl.appendChild(collapseAllBtn);
-    }
-
-    const addBranchBtn = document.createElement('button');
-    addBranchBtn.type = 'button';
-    addBranchBtn.className = 'outline-action-btn primary';
-    addBranchBtn.innerHTML = `${PLUS_SVG}<span>新增分支</span>`;
-    addBranchBtn.title = '新增一个一级主分支';
-    addBranchBtn.addEventListener('click', () => {
-      this.flushPendingEdit();
-      const nextId = this.doc.addChild(rootNode.id, '');
-      this.selectedId = nextId;
-      this.render(nextId, true);
-    });
-    actionsEl.appendChild(addBranchBtn);
-
-    metaBar.appendChild(actionsEl);
-    docHeader.appendChild(metaBar);
-    frag.appendChild(docHeader);
-
-    // 2. Hierarchical Indented Tree Body with Vertical Guide Lines
-    const treeContainer = document.createElement('div');
-    treeContainer.className = 'outline-tree';
-    treeContainer.setAttribute('role', 'tree');
-
-    let renderedCount = 1; // root already rendered as title
+    let renderedCount = 1;
     let truncated = false;
 
     const buildBranch = (id: NodeId, depth: number, branchColor: string): HTMLElement | null => {
@@ -288,7 +290,10 @@ export class OutlineViewController {
       }
 
       const row = document.createElement('div');
-      row.className = 'outline-row' + (id === this.selectedId ? ' selected' : '');
+      row.className =
+        'outline-row' +
+        (id === this.selectedId ? ' selected' : '') +
+        (this.activeMetaPopover?.nodeId === id ? ' popover-open' : '');
       row.dataset.nodeId = id;
       this.rowById.set(id, row);
 
@@ -327,49 +332,15 @@ export class OutlineViewController {
       this.inputById.set(id, input);
       row.appendChild(input);
 
-      // Inline metadata badges (priority, progress, tags, folded descendant count)
+      // Inline clickable metadata badges (priority, progress, tags, folded descendant count)
       const hiddenCount = hasChildren && node.collapsed ? this.countDescendants(tree, id) : 0;
       const badges = this.buildMetadataBadges(node, branchColor, hiddenCount);
       if (badges) {
         row.appendChild(badges);
       }
 
-      // Hover quick actions (+ add child, × delete)
-      const rowActions = document.createElement('div');
-      rowActions.className = 'outline-row-actions';
-
-      const addChildBtn = document.createElement('button');
-      addChildBtn.type = 'button';
-      addChildBtn.tabIndex = -1;
-      addChildBtn.className = 'outline-row-btn';
-      addChildBtn.innerHTML = PLUS_SVG;
-      addChildBtn.title = '添加子节点';
-      addChildBtn.setAttribute('aria-label', '添加子节点');
-      addChildBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.flushPendingEdit();
-        const childId = this.doc.addChild(id, '');
-        this.selectedId = childId;
-        this.render(childId, true);
-      });
-      rowActions.appendChild(addChildBtn);
-
-      const deleteBtn = document.createElement('button');
-      deleteBtn.type = 'button';
-      deleteBtn.tabIndex = -1;
-      deleteBtn.className = 'outline-row-btn danger';
-      deleteBtn.innerHTML = CLOSE_SVG;
-      deleteBtn.title = '删除节点';
-      deleteBtn.setAttribute('aria-label', '删除节点');
-      deleteBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.flushPendingEdit();
-        const fallback = this.doc.deleteNodes([id]);
-        this.selectedId = fallback ?? tree.rootId;
-        this.render();
-      });
-      rowActions.appendChild(deleteBtn);
-      row.appendChild(rowActions);
+      // Hover quick actions (priority, tag, + add child, × delete)
+      row.appendChild(this.buildRowActions(id, false, tree.rootId));
       row.addEventListener('click', (e) => {
         if ((e.target as HTMLElement).closest('button')) return;
         if (document.activeElement !== input) {
@@ -395,6 +366,11 @@ export class OutlineViewController {
       return branchEl;
     };
 
+    // Root children indented directly from root title with structural vertical guide line
+    const rootChildrenWrap = document.createElement('div');
+    rootChildrenWrap.className = 'outline-children root-children';
+    rootChildrenWrap.setAttribute('role', 'group');
+
     if (rootNode.children.length === 0) {
       const empty = document.createElement('button');
       empty.type = 'button';
@@ -406,17 +382,19 @@ export class OutlineViewController {
         this.selectedId = nextId;
         this.render(nextId, true);
       });
-      treeContainer.appendChild(empty);
+      rootChildrenWrap.appendChild(empty);
     } else {
       rootNode.children.forEach((cid, idx) => {
         const childNode = tree.nodes[cid];
         const colorIdx = childNode?.branchColorIndex ?? idx;
         const color = getBranchColor(theme, colorIdx).main;
         const branchEl = buildBranch(cid, 1, color);
-        if (branchEl) treeContainer.appendChild(branchEl);
+        if (branchEl) rootChildrenWrap.appendChild(branchEl);
       });
     }
 
+    rootBranchEl.appendChild(rootChildrenWrap);
+    treeContainer.appendChild(rootBranchEl);
     frag.appendChild(treeContainer);
 
     if (truncated) {
@@ -438,19 +416,39 @@ export class OutlineViewController {
       frag.appendChild(note);
     }
 
-    // 3. Subtle bottom shortcut hint bar
+    // 2. Bottom Footer: Node/Branch statistics + subtle keyboard cheat-sheet
     const footer = document.createElement('footer');
-    footer.className = 'outline-footer-hint';
-    footer.innerHTML =
+    footer.className = 'outline-footer';
+
+    const statsEl = document.createElement('div');
+    statsEl.className = 'outline-footer-stats';
+    statsEl.textContent = `${totalNodes.toLocaleString()} 个节点 · ${primaryBranchCount} 个主分支`;
+    footer.appendChild(statsEl);
+
+    const hintEl = document.createElement('div');
+    hintEl.className = 'outline-footer-hint';
+    hintEl.innerHTML =
       '<span><kbd>Enter</kbd> 新增同级</span>' +
       '<span><kbd>Tab</kbd> / <kbd>⇧Tab</kbd> 缩进反缩进</span>' +
       '<span><kbd>↑</kbd> <kbd>↓</kbd> 切换节点</span>' +
       '<span><kbd>⌘/</kbd> 折叠展开</span>' +
       '<span><kbd>⌘\\</kbd> 切回脑图</span>';
+    footer.appendChild(hintEl);
     frag.appendChild(footer);
 
     this.bodyEl.innerHTML = '';
     this.bodyEl.appendChild(frag);
+
+    // Keep an open tag/priority popover synchronized after re-renders
+    if (this.activeMetaPopover) {
+      const pop = this.activeMetaPopover;
+      if (!this.doc.getNode(pop.nodeId) || !this.rowById.has(pop.nodeId)) {
+        this.closeMetaPopover();
+      } else {
+        this.syncMetaPopoverAnchor(pop.nodeId, pop.kind);
+        this.renderMetaPopoverContents(pop.kind === 'tag');
+      }
+    }
 
     if (focusNodeId) {
       const target = this.inputById.get(focusNodeId);
@@ -464,6 +462,85 @@ export class OutlineViewController {
         }
       }
     }
+  }
+
+  private buildRowActions(nodeId: NodeId, isRoot: boolean, rootId: NodeId): HTMLElement {
+    const rowActions = document.createElement('div');
+    rowActions.className = 'outline-row-actions';
+
+    const prioBtn = document.createElement('button');
+    prioBtn.type = 'button';
+    prioBtn.tabIndex = -1;
+    prioBtn.className =
+      'outline-row-btn' +
+      (this.activeMetaPopover?.nodeId === nodeId && this.activeMetaPopover.kind === 'priority'
+        ? ' active'
+        : '');
+    prioBtn.dataset.metaTrigger = 'priority';
+    prioBtn.innerHTML = PRIORITY_SVG;
+    prioBtn.title = '设置优先级';
+    prioBtn.setAttribute('aria-label', '设置优先级');
+    prioBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleMetaPopover(nodeId, 'priority', prioBtn);
+    });
+    rowActions.appendChild(prioBtn);
+
+    const tagBtn = document.createElement('button');
+    tagBtn.type = 'button';
+    tagBtn.tabIndex = -1;
+    tagBtn.className =
+      'outline-row-btn' +
+      (this.activeMetaPopover?.nodeId === nodeId && this.activeMetaPopover.kind === 'tag'
+        ? ' active'
+        : '');
+    tagBtn.dataset.metaTrigger = 'tag';
+    tagBtn.innerHTML = TAG_SVG;
+    tagBtn.title = '管理标签';
+    tagBtn.setAttribute('aria-label', '管理标签');
+    tagBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleMetaPopover(nodeId, 'tag', tagBtn);
+    });
+    rowActions.appendChild(tagBtn);
+
+    const addChildBtn = document.createElement('button');
+    addChildBtn.type = 'button';
+    addChildBtn.tabIndex = -1;
+    addChildBtn.className = 'outline-row-btn';
+    addChildBtn.innerHTML = PLUS_SVG;
+    addChildBtn.title = isRoot ? '添加一级分支' : '添加子节点';
+    addChildBtn.setAttribute('aria-label', isRoot ? '添加一级分支' : '添加子节点');
+    addChildBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeMetaPopover();
+      this.flushPendingEdit();
+      const childId = this.doc.addChild(nodeId, '');
+      this.selectedId = childId;
+      this.render(childId, true);
+    });
+    rowActions.appendChild(addChildBtn);
+
+    if (!isRoot) {
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.tabIndex = -1;
+      deleteBtn.className = 'outline-row-btn danger';
+      deleteBtn.innerHTML = CLOSE_SVG;
+      deleteBtn.title = '删除节点';
+      deleteBtn.setAttribute('aria-label', '删除节点');
+      deleteBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.closeMetaPopover();
+        this.flushPendingEdit();
+        const fallback = this.doc.deleteNodes([nodeId]);
+        this.selectedId = fallback ?? rootId;
+        this.render();
+      });
+      rowActions.appendChild(deleteBtn);
+    }
+
+    return rowActions;
   }
 
   private buildMetadataBadges(
@@ -483,11 +560,18 @@ export class OutlineViewController {
 
     if (node.priority) {
       const pt = theme.priorities[node.priority];
-      const chip = document.createElement('span');
-      chip.className = 'outline-badge outline-badge-prio';
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.tabIndex = -1;
+      chip.className = 'outline-badge outline-badge-prio outline-badge-editable';
       chip.textContent = pt.label;
+      chip.title = '点击修改优先级';
       chip.style.background = pt.bg;
       chip.style.color = pt.color;
+      chip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.toggleMetaPopover(node.id, 'priority', chip);
+      });
       wrap.appendChild(chip);
     }
 
@@ -502,15 +586,29 @@ export class OutlineViewController {
 
     if (node.tags && node.tags.length > 0) {
       for (const tag of node.tags.slice(0, 4)) {
-        const chip = document.createElement('span');
-        chip.className = 'outline-badge outline-badge-tag';
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.tabIndex = -1;
+        chip.className = 'outline-badge outline-badge-tag outline-badge-editable';
         chip.textContent = `#${tag}`;
+        chip.title = '点击管理标签';
+        chip.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.toggleMetaPopover(node.id, 'tag', chip);
+        });
         wrap.appendChild(chip);
       }
       if (node.tags.length > 4) {
-        const more = document.createElement('span');
-        more.className = 'outline-badge outline-badge-tag';
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.tabIndex = -1;
+        more.className = 'outline-badge outline-badge-tag outline-badge-editable';
         more.textContent = `+${node.tags.length - 4}`;
+        more.title = '点击查看或管理全部标签';
+        more.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.toggleMetaPopover(node.id, 'tag', more);
+        });
         wrap.appendChild(more);
       }
     }
@@ -534,6 +632,288 @@ export class OutlineViewController {
 
     return wrap;
   }
+
+  // ==================== Inline Priority & Tag Popover ====================
+
+  private toggleMetaPopover(
+    nodeId: NodeId,
+    kind: OutlineMetaPopoverKind,
+    anchorEl: HTMLElement
+  ): void {
+    this.flushPendingEdit();
+    if (this.activeMetaPopover?.nodeId === nodeId && this.activeMetaPopover.kind === kind) {
+      this.closeMetaPopover();
+      return;
+    }
+
+    this.selectedId = nodeId;
+    this.activeMetaPopover = {
+      nodeId,
+      kind,
+      anchorRect: anchorEl.getBoundingClientRect(),
+    };
+    this.syncPopoverOpenRowClasses();
+    this.renderMetaPopoverContents(kind === 'tag');
+  }
+
+  private closeMetaPopover(): void {
+    if (!this.activeMetaPopover) return;
+    this.activeMetaPopover = null;
+    this.metaPopoverEl.classList.add('hidden');
+    this.metaPopoverEl.innerHTML = '';
+    this.syncPopoverOpenRowClasses();
+  }
+
+  private syncPopoverOpenRowClasses(): void {
+    const activeId = this.activeMetaPopover?.nodeId ?? null;
+    const activeKind = this.activeMetaPopover?.kind ?? null;
+    for (const [id, row] of this.rowById) {
+      const isOpen = id === activeId;
+      row.classList.toggle('popover-open', isOpen);
+      const prioBtn = row.querySelector<HTMLButtonElement>('button[data-meta-trigger="priority"]');
+      const tagBtn = row.querySelector<HTMLButtonElement>('button[data-meta-trigger="tag"]');
+      prioBtn?.classList.toggle('active', isOpen && activeKind === 'priority');
+      tagBtn?.classList.toggle('active', isOpen && activeKind === 'tag');
+    }
+  }
+
+  private syncMetaPopoverAnchor(nodeId: NodeId, kind: OutlineMetaPopoverKind): void {
+    if (!this.activeMetaPopover) return;
+    const row = this.rowById.get(nodeId);
+    if (!row) return;
+    const trigger = row.querySelector<HTMLElement>(`button[data-meta-trigger="${kind}"]`);
+    const anchor = trigger ?? row;
+    this.activeMetaPopover.anchorRect = anchor.getBoundingClientRect();
+  }
+
+  private positionMetaPopover(): void {
+    if (!this.activeMetaPopover) return;
+    const rect = this.activeMetaPopover.anchorRect;
+    const pad = 12;
+    const gap = 8;
+    const pw = this.metaPopoverEl.offsetWidth || 256;
+    const ph = this.metaPopoverEl.offsetHeight || 88;
+
+    const preferBelow = rect.bottom + gap + ph <= window.innerHeight - pad;
+    const top = preferBelow
+      ? rect.bottom + gap
+      : Math.max(60, rect.top - gap - ph);
+
+    const desiredLeft = rect.right - pw;
+    const left = Math.max(pad, Math.min(window.innerWidth - pw - pad, desiredLeft));
+
+    this.metaPopoverEl.style.left = `${Math.round(left)}px`;
+    this.metaPopoverEl.style.top = `${Math.round(top)}px`;
+  }
+
+  private renderMetaPopoverContents(focusTagInput = false): void {
+    const pop = this.activeMetaPopover;
+    if (!pop) return;
+    const node = this.doc.getNode(pop.nodeId);
+    if (!node) {
+      this.closeMetaPopover();
+      return;
+    }
+
+    const theme = this.engine.getTheme();
+    this.metaPopoverEl.innerHTML = '';
+    this.metaPopoverEl.classList.remove('hidden');
+
+    if (pop.kind === 'priority') {
+      const row = document.createElement('div');
+      row.className = 'mm-subpanel-row';
+
+      for (const level of PRIORITY_OPTIONS) {
+        const pt = theme.priorities[level];
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'mm-prio-chip' + (node.priority === level ? ' selected' : '');
+        chip.textContent = pt.label;
+        chip.style.background = pt.bg;
+        chip.style.color = pt.color;
+        chip.addEventListener('click', () => {
+          const targetId = pop.nodeId;
+          this.closeMetaPopover();
+          this.doc.updateNode(targetId, { priority: level });
+        });
+        row.appendChild(chip);
+      }
+
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'mm-chip-clear';
+      clearBtn.textContent = '清除';
+      clearBtn.disabled = !node.priority;
+      clearBtn.addEventListener('click', () => {
+        const targetId = pop.nodeId;
+        this.closeMetaPopover();
+        this.doc.updateNode(targetId, { priority: undefined });
+      });
+      row.appendChild(clearBtn);
+      this.metaPopoverEl.appendChild(row);
+      this.positionMetaPopover();
+      return;
+    }
+
+    // Tag editor popover (mirrors Mindmap NodePopoverController refined design)
+    const wrapper = document.createElement('div');
+    wrapper.className = 'mm-tag-editor';
+
+    const currentTags = node.tags ?? [];
+    const header = document.createElement('div');
+    header.className = 'mm-subpanel-header';
+
+    const title = document.createElement('span');
+    title.className = 'mm-subpanel-title';
+    title.textContent = currentTags.length > 0 ? `标签 · ${currentTags.length}` : '添加标签';
+    header.appendChild(title);
+
+    if (currentTags.length > 0) {
+      const clearAllBtn = document.createElement('button');
+      clearAllBtn.type = 'button';
+      clearAllBtn.className = 'mm-subpanel-clear';
+      clearAllBtn.textContent = '清空';
+      clearAllBtn.addEventListener('click', () => {
+        this.doc.updateNode(pop.nodeId, { tags: undefined });
+      });
+      header.appendChild(clearAllBtn);
+    }
+    wrapper.appendChild(header);
+
+    if (currentTags.length > 0) {
+      const activeRow = document.createElement('div');
+      activeRow.className = 'mm-tag-list';
+      for (const tag of currentTags) {
+        const pill = document.createElement('span');
+        pill.className = 'mm-tag-pill';
+        const text = document.createElement('span');
+        text.className = 'mm-tag-pill-text';
+        text.textContent = `#${tag}`;
+        const rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'mm-tag-remove';
+        rm.innerHTML = TAG_REMOVE_SVG;
+        rm.title = `移除标签 ${tag}`;
+        rm.setAttribute('aria-label', `移除标签 ${tag}`);
+        rm.addEventListener('click', () => {
+          this.doc.toggleTagOnNodes([pop.nodeId], tag, false);
+        });
+        pill.appendChild(text);
+        pill.appendChild(rm);
+        activeRow.appendChild(pill);
+      }
+      wrapper.appendChild(activeRow);
+    }
+
+    const inputBox = document.createElement('div');
+    inputBox.className = 'mm-tag-input-box';
+
+    const hashPrefix = document.createElement('span');
+    hashPrefix.className = 'mm-tag-hash';
+    hashPrefix.textContent = '#';
+    hashPrefix.setAttribute('aria-hidden', 'true');
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'mm-tag-input';
+    input.placeholder = '输入标签，回车添加';
+    input.maxLength = 32;
+
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'mm-tag-add-btn';
+    addBtn.textContent = '添加';
+    addBtn.disabled = true;
+
+    const syncAddState = () => {
+      const hasVal = input.value.trim().replace(/^#/, '').length > 0;
+      addBtn.disabled = !hasVal;
+    };
+
+    let composing = false;
+    input.addEventListener('compositionstart', () => {
+      composing = true;
+    });
+    input.addEventListener('compositionend', () => {
+      composing = false;
+      syncAddState();
+    });
+    input.addEventListener('input', syncAddState);
+
+    const submitTag = () => {
+      const val = input.value.trim().replace(/^#/, '');
+      if (!val) return;
+      input.value = '';
+      syncAddState();
+      this.doc.toggleTagOnNodes([pop.nodeId], val, true);
+    };
+
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (composing || e.isComposing) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitTag();
+      } else if (e.key === 'Backspace' && input.value === '' && currentTags.length > 0) {
+        e.preventDefault();
+        const lastTag = currentTags[currentTags.length - 1];
+        this.doc.toggleTagOnNodes([pop.nodeId], lastTag, false);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeMetaPopover();
+      }
+    });
+
+    addBtn.addEventListener('click', submitTag);
+
+    inputBox.appendChild(hashPrefix);
+    inputBox.appendChild(input);
+    inputBox.appendChild(addBtn);
+    wrapper.appendChild(inputBox);
+
+    this.metaPopoverEl.appendChild(wrapper);
+    this.positionMetaPopover();
+
+    if (focusTagInput) {
+      requestAnimationFrame(() => input.focus());
+    }
+  }
+
+  private handleWindowPointerDown = (e: PointerEvent): void => {
+    if (!this.activeMetaPopover) return;
+    if (this.metaPopoverEl.contains(e.target as Node)) return;
+    // Allow trigger buttons to handle their own toggle cleanly
+    const targetEl = e.target as HTMLElement | null;
+    if (targetEl?.closest('[data-meta-trigger], .outline-badge-editable')) return;
+    this.closeMetaPopover();
+  };
+
+  private handleWindowKeyDown = (e: KeyboardEvent): void => {
+    if (this.activeMetaPopover && e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      this.closeMetaPopover();
+    }
+  };
+
+  private handleRepositionPopover = (): void => {
+    if (!this.activeMetaPopover) return;
+    const { nodeId, kind } = this.activeMetaPopover;
+    const row = this.rowById.get(nodeId);
+    if (!row) {
+      this.closeMetaPopover();
+      return;
+    }
+    const rowRect = row.getBoundingClientRect();
+    if (rowRect.bottom < 48 || rowRect.top > window.innerHeight - 16) {
+      this.closeMetaPopover();
+      return;
+    }
+    this.syncMetaPopoverAnchor(nodeId, kind);
+    this.positionMetaPopover();
+  };
+
+  // ==================== Row Text Input & Keyboard Tree Navigation ====================
 
   private bindInputHandlers(input: HTMLInputElement, id: NodeId, depth: number): void {
     let composing = false;

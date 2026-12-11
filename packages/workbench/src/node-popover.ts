@@ -3,9 +3,10 @@ import type { MindmapDocument } from '@mindmap/store';
 
 export type PopoverSubPanel = 'priority' | 'progress' | 'tag' | null;
 
-const QUICK_TAG_PRESETS = ['核心', '待确认', '里程碑', '风险', '优化', '已完成'];
-const PROGRESS_OPTIONS: readonly number[] = [0, 25, 50, 75, 100];
 const PRIORITY_OPTIONS: readonly PriorityLevel[] = ['P0', 'P1', 'P2', 'P3'];
+
+const TAG_REMOVE_SVG =
+  '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6"/></svg>';
 
 function createProgressSvg(pct: number): string {
   const r = 6;
@@ -44,6 +45,13 @@ export class NodePopoverController {
   private lastLeft = Number.NaN;
   private lastTop = Number.NaN;
   private lastPlacedBelow = false;
+  private isScrubbingProgress = false;
+  private pendingProgressDraft: {
+    ids: NodeId[];
+    originals: Array<{ id: NodeId; progress: number | undefined }>;
+    value: number;
+  } | null = null;
+  private barProgressBtn: HTMLButtonElement | null = null;
 
   constructor(engine: MindmapEngine, doc: MindmapDocument) {
     this.engine = engine;
@@ -70,10 +78,11 @@ export class NodePopoverController {
     this.engine.on('selectionChange', ({ selectedIds }) => {
       const prevKey = this.selectedIds.join(',');
       const nextKey = selectedIds.join(',');
-      this.selectedIds = selectedIds;
       if (prevKey !== nextKey) {
+        this.commitPendingProgress();
         this.activePanel = null;
       }
+      this.selectedIds = selectedIds;
       this.scheduleSync(true);
     });
 
@@ -89,15 +98,20 @@ export class NodePopoverController {
       }
       this.scheduleSync(false);
     });
-    this.engine.on('layoutChange', () => this.scheduleSync(true));
+    this.engine.on('layoutChange', () => {
+      if (this.isScrubbingProgress) return;
+      this.scheduleSync(true);
+    });
     this.engine.on('themeChange', () => this.scheduleSync(true));
     this.engine.on('editStart', () => {
+      this.commitPendingProgress();
       this.activePanel = null;
       this.hide();
     });
     this.engine.on('editEnd', () => this.scheduleSync(true));
     this.engine.on('interactionChange', ({ active }) => {
       if (active) {
+        this.commitPendingProgress();
         this.activePanel = null;
         this.hide();
       } else {
@@ -106,6 +120,7 @@ export class NodePopoverController {
     });
     this.engine.on('dragModeChange', ({ mode }) => {
       if (mode === 'pan') {
+        this.commitPendingProgress();
         this.activePanel = null;
         this.hide();
       } else {
@@ -113,7 +128,10 @@ export class NodePopoverController {
       }
     });
 
-    this.doc.subscribe(() => this.scheduleSync(true));
+    this.doc.subscribe(() => {
+      if (this.isScrubbingProgress) return;
+      this.scheduleSync(true);
+    });
 
     window.addEventListener('pointerdown', this.handleWindowPointerDown);
     window.addEventListener('keydown', this.handleWindowKeyDown);
@@ -124,6 +142,7 @@ export class NodePopoverController {
   public setSuppressed(suppressed: boolean): void {
     this.suppressedByContextMenu = suppressed;
     if (suppressed) {
+      this.commitPendingProgress();
       this.activePanel = null;
       this.hide();
     } else {
@@ -135,6 +154,7 @@ export class NodePopoverController {
    * Programmatically open a sub-panel (e.g. from top toolbar or right-click menu).
    */
   public openSubPanel(panel: Exclude<PopoverSubPanel, null>): void {
+    this.commitPendingProgress();
     if (this.selectedIds.length === 0) {
       const rootId = this.doc.getTree().rootId;
       this.engine.selectNode(rootId, true);
@@ -323,7 +343,7 @@ export class NodePopoverController {
     }
     this.barEl.appendChild(prioBtn);
 
-    // Progress button
+    // Progress button (fixed min-width + tabular-nums so percentage changes never shift the bar)
     const progLabel =
       typeof primaryNode.progress === 'number' ? `${primaryNode.progress}%` : '进度';
     const progBtn = this.makeBarButton(
@@ -332,9 +352,11 @@ export class NodePopoverController {
       () => this.togglePanel('progress'),
       this.activePanel === 'progress'
     );
+    progBtn.classList.add('mm-pop-btn-prog');
     if (typeof primaryNode.progress === 'number') {
       progBtn.innerHTML = `${createProgressSvg(primaryNode.progress)}<span>${primaryNode.progress}%</span>`;
     }
+    this.barProgressBtn = progBtn;
     this.barEl.appendChild(progBtn);
 
     // Tag button
@@ -412,52 +434,147 @@ export class NodePopoverController {
       row.appendChild(clearBtn);
       this.panelEl.appendChild(row);
     } else if (this.activePanel === 'progress') {
-      const row = document.createElement('div');
-      row.className = 'mm-subpanel-row';
+      const hasProgress = typeof primaryNode.progress === 'number';
+      const initialPct = hasProgress ? Math.max(0, Math.min(100, Math.round(primaryNode.progress!))) : 0;
 
-      for (const pct of PROGRESS_OPTIONS) {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'mm-prog-chip' + (primaryNode.progress === pct ? ' selected' : '');
-        chip.innerHTML = `${createProgressSvg(pct)}<span>${pct}%</span>`;
-        chip.addEventListener('click', () => {
-          this.doc.updateNodes(ids, { progress: pct });
-          this.activePanel = null;
-          this.scheduleSync(true);
-        });
-        row.appendChild(chip);
-      }
+      const row = document.createElement('div');
+      row.className = 'mm-prog-row' + (hasProgress ? '' : ' is-unset');
+
+      const pieIcon = document.createElement('span');
+      pieIcon.className = 'mm-prog-pie-icon';
+      pieIcon.innerHTML = createProgressSvg(initialPct);
+
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.className = 'mm-prog-slider';
+      slider.min = '0';
+      slider.max = '100';
+      slider.step = '1';
+      slider.value = String(initialPct);
+      slider.style.setProperty('--prog-pct', `${initialPct}%`);
+      slider.setAttribute('aria-label', '完成进度百分比');
+
+      const valueBadge = document.createElement('span');
+      valueBadge.className = 'mm-prog-value';
+      valueBadge.textContent = `${initialPct}%`;
 
       const clearBtn = document.createElement('button');
       clearBtn.type = 'button';
       clearBtn.className = 'mm-chip-clear';
       clearBtn.textContent = '清除';
+      clearBtn.disabled = !hasProgress;
       clearBtn.addEventListener('click', () => {
+        this.discardPendingProgress();
         this.doc.updateNodes(ids, { progress: undefined });
         this.activePanel = null;
         this.scheduleSync(true);
       });
+
+      const updateSliderVisual = (pct: number) => {
+        slider.value = String(pct);
+        slider.style.setProperty('--prog-pct', `${pct}%`);
+        pieIcon.innerHTML = createProgressSvg(pct);
+        valueBadge.textContent = `${pct}%`;
+        row.classList.remove('is-unset');
+        clearBtn.disabled = false;
+        if (this.barProgressBtn) {
+          this.barProgressBtn.innerHTML = `${createProgressSvg(pct)}<span>${pct}%</span>`;
+        }
+      };
+
+      const applyLiveProgress = (pct: number) => {
+        const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+        updateSliderVisual(clamped);
+
+        if (!this.pendingProgressDraft) {
+          this.pendingProgressDraft = {
+            ids: [...ids],
+            originals: ids.map((id) => ({ id, progress: this.doc.getNode(id)?.progress })),
+            value: clamped,
+          };
+        } else {
+          this.pendingProgressDraft.value = clamped;
+        }
+
+        this.isScrubbingProgress = true;
+        for (const id of ids) {
+          const n = this.doc.getNode(id);
+          if (n) n.progress = clamped;
+        }
+        this.engine.previewNodesUpdate(ids);
+      };
+
+      slider.addEventListener('input', () => {
+        applyLiveProgress(Number(slider.value));
+      });
+
+      slider.addEventListener('change', () => {
+        this.commitPendingProgress();
+      });
+
+      slider.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.commitPendingProgress();
+          this.activePanel = null;
+          this.scheduleSync(true);
+          return;
+        }
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.stopPropagation();
+        }
+      });
+
+      row.appendChild(pieIcon);
+      row.appendChild(slider);
+      row.appendChild(valueBadge);
       row.appendChild(clearBtn);
       this.panelEl.appendChild(row);
     } else if (this.activePanel === 'tag') {
       const wrapper = document.createElement('div');
       wrapper.className = 'mm-tag-editor';
 
-      // Current tags with remove × button
       const currentTags = primaryNode.tags ?? [];
+
+      // Compact header with tag count & one-click clear when tags exist
+      const header = document.createElement('div');
+      header.className = 'mm-subpanel-header';
+
+      const title = document.createElement('span');
+      title.className = 'mm-subpanel-title';
+      title.textContent = currentTags.length > 0 ? `标签 · ${currentTags.length}` : '添加标签';
+      header.appendChild(title);
+
+      if (currentTags.length > 0) {
+        const clearAllBtn = document.createElement('button');
+        clearAllBtn.type = 'button';
+        clearAllBtn.className = 'mm-subpanel-clear';
+        clearAllBtn.textContent = '清空';
+        clearAllBtn.addEventListener('click', () => {
+          this.doc.updateNodes(ids, { tags: undefined });
+          this.scheduleSync(true);
+        });
+        header.appendChild(clearAllBtn);
+      }
+      wrapper.appendChild(header);
+
+      // Existing tags with refined removable pills
       if (currentTags.length > 0) {
         const activeRow = document.createElement('div');
         activeRow.className = 'mm-tag-list';
         for (const tag of currentTags) {
           const pill = document.createElement('span');
-          pill.className = 'mm-tag-pill active';
+          pill.className = 'mm-tag-pill';
           const text = document.createElement('span');
+          text.className = 'mm-tag-pill-text';
           text.textContent = `#${tag}`;
           const rm = document.createElement('button');
           rm.type = 'button';
           rm.className = 'mm-tag-remove';
-          rm.textContent = '×';
+          rm.innerHTML = TAG_REMOVE_SVG;
           rm.title = `移除标签 ${tag}`;
+          rm.setAttribute('aria-label', `移除标签 ${tag}`);
           rm.addEventListener('click', () => this.toggleTagForSelection(tag, false));
           pill.appendChild(text);
           pill.appendChild(rm);
@@ -466,36 +583,68 @@ export class NodePopoverController {
         wrapper.appendChild(activeRow);
       }
 
-      // Inline input for adding custom tag
-      const inputRow = document.createElement('div');
-      inputRow.className = 'mm-tag-input-row';
+      // Integrated tag input box (# prefix + borderless input + contextual add button)
+      const inputBox = document.createElement('div');
+      inputBox.className = 'mm-tag-input-box';
+
+      const hashPrefix = document.createElement('span');
+      hashPrefix.className = 'mm-tag-hash';
+      hashPrefix.textContent = '#';
+      hashPrefix.setAttribute('aria-hidden', 'true');
+
       const input = document.createElement('input');
       input.type = 'text';
       input.className = 'mm-tag-input';
-      input.placeholder = '输入新标签，回车添加...';
+      input.placeholder = '输入标签，回车添加';
+      input.maxLength = 32;
+
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'mm-tag-add-btn';
+      addBtn.textContent = '添加';
+      addBtn.disabled = true;
+
+      const syncAddState = () => {
+        const hasVal = input.value.trim().replace(/^#/, '').length > 0;
+        addBtn.disabled = !hasVal;
+      };
+
       let composing = false;
       input.addEventListener('compositionstart', () => {
         composing = true;
       });
       input.addEventListener('compositionend', () => {
         composing = false;
+        syncAddState();
       });
+      input.addEventListener('input', syncAddState);
+
       const submitTag = () => {
         const val = input.value.trim().replace(/^#/, '');
         if (!val) return;
         this.toggleTagForSelection(val, true);
         input.value = '';
+        syncAddState();
         requestAnimationFrame(() => {
           const nextInput = this.panelEl.querySelector<HTMLInputElement>('.mm-tag-input');
           nextInput?.focus();
         });
       };
+
       input.addEventListener('keydown', (e) => {
         e.stopPropagation();
         if (composing || e.isComposing) return;
         if (e.key === 'Enter') {
           e.preventDefault();
           submitTag();
+        } else if (e.key === 'Backspace' && input.value === '' && currentTags.length > 0) {
+          e.preventDefault();
+          const lastTag = currentTags[currentTags.length - 1];
+          this.toggleTagForSelection(lastTag, false);
+          requestAnimationFrame(() => {
+            const nextInput = this.panelEl.querySelector<HTMLInputElement>('.mm-tag-input');
+            nextInput?.focus();
+          });
         } else if (e.key === 'Escape') {
           e.preventDefault();
           this.activePanel = null;
@@ -503,31 +652,42 @@ export class NodePopoverController {
         }
       });
 
-      const addBtn = document.createElement('button');
-      addBtn.type = 'button';
-      addBtn.className = 'mm-tag-add-btn';
-      addBtn.textContent = '添加';
       addBtn.addEventListener('click', submitTag);
 
-      inputRow.appendChild(input);
-      inputRow.appendChild(addBtn);
-      wrapper.appendChild(inputRow);
-
-      // Quick preset tag chips
-      const presetRow = document.createElement('div');
-      presetRow.className = 'mm-tag-presets';
-      for (const preset of QUICK_TAG_PRESETS) {
-        const hasTag = currentTags.includes(preset);
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'mm-tag-preset' + (hasTag ? ' selected' : '');
-        btn.textContent = preset;
-        btn.addEventListener('click', () => this.toggleTagForSelection(preset, !hasTag));
-        presetRow.appendChild(btn);
-      }
-      wrapper.appendChild(presetRow);
+      inputBox.appendChild(hashPrefix);
+      inputBox.appendChild(input);
+      inputBox.appendChild(addBtn);
+      wrapper.appendChild(inputBox);
 
       this.panelEl.appendChild(wrapper);
+    }
+  }
+
+  private commitPendingProgress(): void {
+    const draft = this.pendingProgressDraft;
+    this.pendingProgressDraft = null;
+    this.isScrubbingProgress = false;
+    if (!draft) return;
+
+    const changed = draft.originals.some((entry) => entry.progress !== draft.value);
+    if (!changed) return;
+
+    // Restore pre-scrub progress briefly so doc.updateNodes records 1 clean Undo snapshot
+    for (const entry of draft.originals) {
+      const n = this.doc.getNode(entry.id);
+      if (n) n.progress = entry.progress;
+    }
+    this.doc.updateNodes(draft.ids, { progress: draft.value });
+  }
+
+  private discardPendingProgress(): void {
+    const draft = this.pendingProgressDraft;
+    this.pendingProgressDraft = null;
+    this.isScrubbingProgress = false;
+    if (!draft) return;
+    for (const entry of draft.originals) {
+      const n = this.doc.getNode(entry.id);
+      if (n) n.progress = entry.progress;
     }
   }
 
@@ -537,6 +697,7 @@ export class NodePopoverController {
   }
 
   private togglePanel(panel: Exclude<PopoverSubPanel, null>): void {
+    this.commitPendingProgress();
     this.activePanel = this.activePanel === panel ? null : panel;
     this.renderContents();
     this.updatePosition();
@@ -573,6 +734,7 @@ export class NodePopoverController {
   private handleWindowPointerDown = (e: PointerEvent): void => {
     if (!this.activePanel) return;
     if (!this.rootEl.contains(e.target as Node)) {
+      this.commitPendingProgress();
       this.activePanel = null;
       this.scheduleSync(true);
     }
@@ -580,12 +742,14 @@ export class NodePopoverController {
 
   private handleWindowKeyDown = (e: KeyboardEvent): void => {
     if (this.activePanel && e.key === 'Escape') {
+      this.commitPendingProgress();
       this.activePanel = null;
       this.scheduleSync(true);
     }
   };
 
   public destroy(): void {
+    this.commitPendingProgress();
     window.removeEventListener('pointerdown', this.handleWindowPointerDown);
     window.removeEventListener('keydown', this.handleWindowKeyDown);
     this.rootEl.remove();

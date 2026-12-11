@@ -636,6 +636,18 @@ export class MindmapEngine {
     this.doc.setSubtreeCollapsed?.(nodeId, collapsed);
   }
 
+  /**
+   * Live-preview in-place node visual changes (e.g. dragging a progress slider)
+   * without recording an Undo snapshot per frame.
+   */
+  public previewNodesUpdate(ids: NodeId[]): void {
+    if (ids.length === 1) {
+      this.performIncrementalReflow(ids[0]);
+    } else if (ids.length > 1) {
+      this.recomputeLayout(false);
+    }
+  }
+
   public centerOnNode(id: NodeId, animate = true): void {
     const node = this.layout.nodes.get(id);
     if (!node) return;
