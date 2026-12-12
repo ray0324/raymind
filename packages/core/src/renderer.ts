@@ -1007,10 +1007,18 @@ export class ThreeLayerRenderer {
       return drawCalls;
     }
 
-    // Full visual detail: skip expensive per-card Gaussian shadowBlur during active pan/zoom
-    // motion (or high node density) to maintain locked 60-120fps on Retina Chrome; crisp
-    // Gaussian blur restores seamlessly once viewport motion settles.
-    const allowGaussianShadow = !fastMotion && zoom >= 0.45 && visibleNodes.length <= 24;
+    // Count only cards that actually define a drop shadow (depth 0 & 1) rather than all visible
+    // nodes, so scrolling or having many secondary nodes never disables card shadows.
+    // Keep true Gaussian shadowBlur active even during scroll/pan for typical mindmaps (<= 24
+    // shadowed cards on screen); only switch to a fast 3-layer soft spread shadow in extreme
+    // high-density scenes so shadows remain visually consistent at locked 60-120fps.
+    let shadowedCardCount = 0;
+    for (let i = 0; i < visibleNodes.length; i++) {
+      const s = visibleNodes[i].style;
+      if (s.shape === 'card' && s.shadowColor) shadowedCardCount++;
+    }
+    const maxGaussianCards = fastMotion ? 24 : 40;
+    const allowGaussianShadow = shadowedCardCount <= maxGaussianCards;
     let currentFont = '';
     ctx.textBaseline = 'alphabetic';
 
@@ -1022,7 +1030,7 @@ export class ThreeLayerRenderer {
       // 2a. Card background & subtle diffuse shadow
       const isInvertedCard = style.inverted ?? (node.depth === 0 || style.fillMode === 'branch');
       if (style.shape === 'card') {
-        if (style.shadowColor && zoom >= 0.45) {
+        if (style.shadowColor) {
           if (allowGaussianShadow) {
             ctx.save();
             ctx.shadowColor = style.shadowColor;
@@ -1035,21 +1043,31 @@ export class ThreeLayerRenderer {
             ctx.restore();
             drawCalls++;
           } else {
-            // Fast non-blur soft drop shadow for high-density scenes (0.01ms vs Gaussian blur)
+            // Fast 3-layer concentric soft spread shadow for extreme card densities (no Gaussian stall)
+            const blur = style.shadowBlur ?? 10;
+            const offsetY = style.shadowOffsetY ?? 2;
+            ctx.save();
             ctx.fillStyle = style.shadowColor;
-            traceRoundedRect(
-              ctx,
-              pos.x,
-              pos.y + (style.shadowOffsetY ?? 2),
-              node.width,
-              node.height,
-              style.borderRadius
-            );
-            ctx.fill();
+            const spreads = [blur * 0.52, blur * 0.3, blur * 0.12];
+            const alphas = [0.28, 0.48, 0.75];
+            for (let k = 0; k < 3; k++) {
+              const sp = spreads[k];
+              ctx.globalAlpha = alphas[k];
+              traceRoundedRect(
+                ctx,
+                pos.x - sp,
+                pos.y + offsetY - sp * 0.5,
+                node.width + sp * 2,
+                node.height + sp * 1.4,
+                style.borderRadius + sp * 0.75
+              );
+              ctx.fill();
+            }
+            ctx.restore();
             ctx.fillStyle = resolveNodeFillColor(style, node.branchColor);
             traceRoundedRect(ctx, pos.x, pos.y, node.width, node.height, style.borderRadius);
             ctx.fill();
-            drawCalls += 2;
+            drawCalls += 4;
           }
         } else {
           ctx.fillStyle = resolveNodeFillColor(style, node.branchColor);
