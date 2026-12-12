@@ -25,8 +25,36 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
               </button>`
   ).join('');
   return `
-    <!-- Minimalist Welcome Screen -->
+    <!-- Refined RayMind Welcome Screen -->
     <section class="welcome-screen" id="welcome-screen" aria-label="欢迎使用 RayMind">
+      <!-- Subtle decorative ambient mindmap Bezier backdrop -->
+      <svg class="welcome-backdrop-svg" viewBox="0 0 960 640" fill="none" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="rm-wb-l" x1="120" y1="160" x2="460" y2="290" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#27A3FF" stop-opacity="0" />
+            <stop offset="55%" stop-color="#3B82F6" stop-opacity="0.55" />
+            <stop offset="100%" stop-color="#7F6EF2" stop-opacity="0.85" />
+          </linearGradient>
+          <linearGradient id="rm-wb-r" x1="500" y1="290" x2="840" y2="180" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.85" />
+            <stop offset="55%" stop-color="#EC4899" stop-opacity="0.55" />
+            <stop offset="100%" stop-color="#FF7B78" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        <g stroke-width="1.6" stroke-linecap="round">
+          <path d="M480 232C370 232 320 120 140 108" stroke="url(#rm-wb-l)" />
+          <path d="M480 232C360 232 300 226 112 246" stroke="url(#rm-wb-l)" />
+          <path d="M480 232C375 232 325 352 152 396" stroke="url(#rm-wb-l)" />
+          <path d="M480 232C590 232 640 116 824 102" stroke="url(#rm-wb-r)" />
+          <path d="M480 232C600 232 655 236 848 258" stroke="url(#rm-wb-r)" />
+          <path d="M480 232C585 232 640 356 812 404" stroke="url(#rm-wb-r)" />
+        </g>
+        <circle cx="294" cy="144" r="3.2" fill="#3B82F6" fill-opacity="0.4" />
+        <circle cx="256" cy="238" r="2.6" fill="#6366F1" fill-opacity="0.35" />
+        <circle cx="672" cy="140" r="3.2" fill="#EC4899" fill-opacity="0.4" />
+        <circle cx="708" cy="246" r="2.6" fill="#F97316" fill-opacity="0.32" />
+      </svg>
+
       <div class="welcome-topbar"${dragRegionAttr}>
         <button
           class="welcome-icon-btn"
@@ -37,7 +65,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
           aria-pressed="false"
         >
           <span class="color-mode-icon" id="welcome-color-mode-icon">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.7 6.7 0 0 0 9.8 9.8Z" />
             </svg>
           </span>
@@ -46,23 +74,43 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
 
       <div class="welcome-center">
         <div class="welcome-hero">
-          <div class="welcome-emblem" aria-hidden="true">
-            ${createBrandLogoSvg('rm-wl', 40)}
+          <div class="welcome-emblem-wrap" aria-hidden="true">
+            <span class="welcome-emblem-glow"></span>
+            <div class="welcome-emblem">
+              ${createBrandLogoSvg('rm-wl', 44)}
+            </div>
           </div>
-          <h1 class="welcome-title">RayMind</h1>
-          <p class="welcome-subtitle">轻盈专注的无限画布思维导图</p>
+          <div class="welcome-brand-copy">
+            <h1 class="welcome-title">RayMind</h1>
+            <p class="welcome-subtitle">思维跃然画布，灵感自由生长</p>
+          </div>
         </div>
 
         <div class="welcome-actions">
           <button class="welcome-action-card primary" id="btn-welcome-new" type="button">
+            <svg class="welcome-card-motif" width="88" height="62" viewBox="0 0 88 62" fill="none" aria-hidden="true">
+              <path d="M18 31C33 31 37 15 54 15" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <path d="M18 31H56" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <path d="M18 31C33 31 37 47 54 47" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <rect x="4" y="24" width="18" height="14" rx="5" fill="currentColor" />
+              <rect x="54" y="10" width="26" height="10" rx="4" fill="currentColor" fill-opacity="0.65" />
+              <rect x="56" y="26" width="28" height="10" rx="4" fill="currentColor" fill-opacity="0.65" />
+              <rect x="54" y="42" width="24" height="10" rx="4" fill="currentColor" fill-opacity="0.65" />
+            </svg>
             <div class="welcome-card-top">
               <span class="welcome-card-icon" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M12 5v14" />
                   <path d="M5 12h14" />
                 </svg>
               </span>
-              ${newKbdMarkup}
+              <span class="welcome-card-top-right">
+                ${newKbdMarkup}
+                <svg class="welcome-card-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7 17 17 7" />
+                  <path d="M8 7h9v9" />
+                </svg>
+              </span>
             </div>
             <div class="welcome-card-body">
               <span class="welcome-card-title">新建导图</span>
@@ -73,24 +121,52 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
           <button class="welcome-action-card" id="btn-welcome-open" type="button">
             <div class="welcome-card-top">
               <span class="welcome-card-icon" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M3 7a2 2 0 0 1 2-2h4.6a2 2 0 0 1 1.5.7l1.3 1.6a2 2 0 0 0 1.5.7H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
                 </svg>
               </span>
-              ${openKbdMarkup}
+              <span class="welcome-card-top-right">
+                ${openKbdMarkup}
+                <svg class="welcome-card-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7 17 17 7" />
+                  <path d="M8 7h9v9" />
+                </svg>
+              </span>
             </div>
             <div class="welcome-card-body">
               <span class="welcome-card-title">打开文件</span>
-              <span class="welcome-card-desc">支持 .mindmap · .xmind · .mm · .md</span>
+              <span class="welcome-format-chips" aria-label="支持的文件格式">
+                <span class="welcome-format-chip">.mindmap</span>
+                <span class="welcome-format-chip">.xmind</span>
+                <span class="welcome-format-chip">.mm</span>
+                <span class="welcome-format-chip">.md</span>
+              </span>
             </div>
           </button>
         </div>
 
+        <div class="welcome-templates" id="welcome-templates" role="group" aria-label="快速模板">
+          <span class="welcome-templates-label">快速模板</span>
+          <div class="welcome-templates-list">
+            <button class="welcome-template-chip" type="button" data-welcome-template="project">
+              <span class="welcome-tpl-dot" style="--tpl-dot:#3B82F6" aria-hidden="true"></span>
+              <span>项目规划</span>
+            </button>
+            <button class="welcome-template-chip" type="button" data-welcome-template="brainstorm">
+              <span class="welcome-tpl-dot" style="--tpl-dot:#8B5CF6" aria-hidden="true"></span>
+              <span>头脑风暴</span>
+            </button>
+            <button class="welcome-template-chip" type="button" data-welcome-template="reading">
+              <span class="welcome-tpl-dot" style="--tpl-dot:#10B981" aria-hidden="true"></span>
+              <span>读书笔记</span>
+            </button>
+          </div>
+        </div>
+
         <div class="welcome-resume-wrap hidden" id="welcome-resume-wrap">
-          <div class="welcome-section-label" id="welcome-resume-label">继续上次编辑</div>
           <button class="welcome-resume-card" id="btn-welcome-resume" type="button">
             <span class="welcome-resume-icon" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="6" cy="12" r="2.2" />
                 <circle cx="18" cy="7" r="2" />
                 <circle cx="18" cy="17" r="2" />
@@ -99,12 +175,15 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
               </svg>
             </span>
             <span class="welcome-resume-info">
-              <span class="welcome-resume-title" id="welcome-resume-title">未命名导图</span>
+              <span class="welcome-resume-head">
+                <span class="welcome-resume-title" id="welcome-resume-title">未命名导图</span>
+                <span class="welcome-resume-badge" id="welcome-resume-label">上次编辑</span>
+              </span>
               <span class="welcome-resume-meta" id="welcome-resume-meta">0 个节点</span>
             </span>
             <span class="welcome-resume-cta" id="welcome-resume-cta">
               <span id="welcome-resume-cta-text">继续</span>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 12h14" />
                 <path d="m13 6 6 6-6 6" />
               </svg>
@@ -112,11 +191,25 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
           </button>
         </div>
 
-        <div class="welcome-drop-hint">也可以直接将 .mindmap、.xmind、.mm 或 .md 文件拖入窗口打开</div>
+        <div class="welcome-drop-hint">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 15V3" />
+            <path d="m7.5 7.5 4.5-4.5 4.5 4.5" />
+            <path d="M4 15v3.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V15" />
+          </svg>
+          <span>直接将导图或 Markdown 文件拖入窗口即可打开</span>
+        </div>
       </div>
 
       <div class="welcome-drop-overlay" id="welcome-drop-overlay" aria-hidden="true">
-        <div class="welcome-drop-badge">松开即可打开思维导图文件</div>
+        <div class="welcome-drop-badge">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12" />
+            <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
+            <path d="M4 16v2.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V16" />
+          </svg>
+          <span>松开即可在 RayMind 中打开</span>
+        </div>
       </div>
     </section>
 
