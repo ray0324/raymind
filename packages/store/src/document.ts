@@ -14,33 +14,45 @@ type DocListener = (event: DocumentChangeEvent) => void;
 
 const MAX_HISTORY = 100;
 
+interface HistoryPatch {
+  prevRootId: NodeId;
+  nextRootId: NodeId;
+  /** Snapshots before mutation (`null` means the node did not exist before). */
+  before: Map<NodeId, MindmapNodeData | null>;
+  /** Snapshots after mutation (`null` means the node was deleted). */
+  after: Map<NodeId, MindmapNodeData | null>;
+}
+
 let idCounter = 1;
 export function createNodeId(prefix = 'n'): NodeId {
   return `${prefix}_${Date.now().toString(36)}_${(idCounter++).toString(36)}`;
 }
 
+function cloneNode(n: MindmapNodeData): MindmapNodeData {
+  return {
+    ...n,
+    children: [...n.children],
+    tags: n.tags ? [...n.tags] : undefined,
+  };
+}
+
 function cloneTree(tree: MindmapTreeData): MindmapTreeData {
   const nodes: Record<NodeId, MindmapNodeData> = {};
   for (const id of Object.keys(tree.nodes)) {
-    const n = tree.nodes[id];
-    nodes[id] = {
-      ...n,
-      children: [...n.children],
-      tags: n.tags ? [...n.tags] : undefined,
-    };
+    nodes[id] = cloneNode(tree.nodes[id]);
   }
   return { rootId: tree.rootId, nodes };
 }
 
 /**
- * Pure TypeScript Mindmap Document store with Undo/Redo history stack,
+ * Pure TypeScript Mindmap Document store with incremental delta Undo/Redo history,
  * cycle-safe reparenting, and multi-view reactive subscriptions.
  * Designed behind MindmapDocumentAdapter so Loro Movable Tree CRDT can drop in seamlessly.
  */
 export class MindmapDocument implements MindmapDocumentAdapter {
   private tree: MindmapTreeData;
-  private undoStack: MindmapTreeData[] = [];
-  private redoStack: MindmapTreeData[] = [];
+  private undoStack: HistoryPatch[] = [];
+  private redoStack: HistoryPatch[] = [];
   private listeners = new Set<DocListener>();
 
   constructor(initialTree?: MindmapTreeData) {
@@ -85,13 +97,20 @@ export class MindmapDocument implements MindmapDocumentAdapter {
   }
 
   public replaceTree(nextTree: MindmapTreeData, clearHistory = true): void {
+    const cloned = cloneTree(nextTree);
     if (clearHistory) {
       this.undoStack = [];
       this.redoStack = [];
+      this.tree = cloned;
     } else {
-      this.pushHistory();
+      const touched = new Set<NodeId>([
+        ...Object.keys(this.tree.nodes),
+        ...Object.keys(cloned.nodes),
+      ]);
+      this.recordPatch(touched, () => {
+        this.tree = cloned;
+      });
     }
-    this.tree = cloneTree(nextTree);
     this.emit({ kind: 'replace' });
   }
 
@@ -104,20 +123,21 @@ export class MindmapDocument implements MindmapDocumentAdapter {
     if (!parent) {
       throw new Error(`Parent node not found: ${parentId}`);
     }
-    this.pushHistory();
     const id = createNodeId();
-    const node: MindmapNodeData = {
-      id,
-      parentId,
-      text,
-      children: [],
-      ...options,
-    };
-    this.tree.nodes[id] = node;
-    parent.children.push(id);
-    if (parent.collapsed) {
-      parent.collapsed = false;
-    }
+    this.recordPatch([parentId, id], () => {
+      const node: MindmapNodeData = {
+        id,
+        parentId,
+        text,
+        children: [],
+        ...options,
+      };
+      this.tree.nodes[id] = node;
+      parent.children.push(id);
+      if (parent.collapsed) {
+        parent.collapsed = false;
+      }
+    });
     this.emit({ kind: 'add', affectedNodeId: id });
     return id;
   }
@@ -132,19 +152,20 @@ export class MindmapDocument implements MindmapDocumentAdapter {
     const parent = this.tree.nodes[sibling.parentId];
     if (!parent) return null;
 
-    this.pushHistory();
     const id = createNodeId();
-    const node: MindmapNodeData = {
-      id,
-      parentId: parent.id,
-      text,
-      children: [],
-      side: parent.parentId === null ? sibling.side : undefined,
-    };
-    this.tree.nodes[id] = node;
-    const idx = parent.children.indexOf(siblingId);
-    const insertAt = position === 'before' ? Math.max(0, idx) : idx + 1;
-    parent.children.splice(insertAt, 0, id);
+    this.recordPatch([parent.id, id], () => {
+      const node: MindmapNodeData = {
+        id,
+        parentId: parent.id,
+        text,
+        children: [],
+        side: parent.parentId === null ? sibling.side : undefined,
+      };
+      this.tree.nodes[id] = node;
+      const idx = parent.children.indexOf(siblingId);
+      const insertAt = position === 'before' ? Math.max(0, idx) : idx + 1;
+      parent.children.splice(insertAt, 0, id);
+    });
     this.emit({ kind: 'add', affectedNodeId: id });
     return id;
   }
@@ -155,26 +176,27 @@ export class MindmapDocument implements MindmapDocumentAdapter {
     const oldParent = this.tree.nodes[target.parentId];
     if (!oldParent) return null;
 
-    this.pushHistory();
     const newParentId = createNodeId();
-    const newParent: MindmapNodeData = {
-      id: newParentId,
-      parentId: oldParent.id,
-      text,
-      children: [nodeId],
-      side: oldParent.parentId === null ? target.side : undefined,
-    };
+    this.recordPatch([oldParent.id, nodeId, newParentId], () => {
+      const newParent: MindmapNodeData = {
+        id: newParentId,
+        parentId: oldParent.id,
+        text,
+        children: [nodeId],
+        side: oldParent.parentId === null ? target.side : undefined,
+      };
 
-    const idx = oldParent.children.indexOf(nodeId);
-    if (idx !== -1) {
-      oldParent.children.splice(idx, 1, newParentId);
-    } else {
-      oldParent.children.push(newParentId);
-    }
+      const idx = oldParent.children.indexOf(nodeId);
+      if (idx !== -1) {
+        oldParent.children.splice(idx, 1, newParentId);
+      } else {
+        oldParent.children.push(newParentId);
+      }
 
-    target.parentId = newParentId;
-    delete target.side;
-    this.tree.nodes[newParentId] = newParent;
+      target.parentId = newParentId;
+      delete target.side;
+      this.tree.nodes[newParentId] = newParent;
+    });
     this.emit({ kind: 'add', affectedNodeId: newParentId });
     return newParentId;
   }
@@ -185,8 +207,9 @@ export class MindmapDocument implements MindmapDocumentAdapter {
   ): void {
     const node = this.tree.nodes[id];
     if (!node) return;
-    this.pushHistory();
-    Object.assign(node, patch);
+    this.recordPatch([id], () => {
+      Object.assign(node, patch);
+    });
     this.emit({ kind: 'update', affectedNodeId: id });
   }
 
@@ -194,48 +217,50 @@ export class MindmapDocument implements MindmapDocumentAdapter {
     ids: NodeId[],
     patch: Partial<Omit<MindmapNodeData, 'id' | 'parentId' | 'children'>>
   ): void {
-    const valid = ids.filter((id) => Boolean(this.tree.nodes[id]));
+    const valid = Array.from(new Set(ids)).filter((id) => Boolean(this.tree.nodes[id]));
     if (valid.length === 0) return;
     if (valid.length === 1) {
       this.updateNode(valid[0], patch);
       return;
     }
-    this.pushHistory();
-    for (const id of valid) {
-      Object.assign(this.tree.nodes[id], patch);
-    }
+    this.recordPatch(valid, () => {
+      for (const id of valid) {
+        Object.assign(this.tree.nodes[id], patch);
+      }
+    });
     this.emit({ kind: 'update' });
   }
 
   public toggleTagOnNodes(ids: NodeId[], tag: string, add: boolean): void {
     const clean = tag.trim();
     if (!clean) return;
-    const valid = ids.filter((id) => Boolean(this.tree.nodes[id]));
+    const valid = Array.from(new Set(ids)).filter((id) => Boolean(this.tree.nodes[id]));
     if (valid.length === 0) return;
-    this.pushHistory();
-    for (const id of valid) {
-      const node = this.tree.nodes[id];
-      const set = new Set(node.tags ?? []);
-      if (add) set.add(clean);
-      else set.delete(clean);
-      const next = Array.from(set);
-      node.tags = next.length > 0 ? next : undefined;
-    }
+    this.recordPatch(valid, () => {
+      for (const id of valid) {
+        const node = this.tree.nodes[id];
+        const set = new Set(node.tags ?? []);
+        if (add) set.add(clean);
+        else set.delete(clean);
+        const next = Array.from(set);
+        node.tags = next.length > 0 ? next : undefined;
+      }
+    });
     this.emit({ kind: 'update', affectedNodeId: valid.length === 1 ? valid[0] : undefined });
   }
 
   public toggleCollapse(id: NodeId): void {
     const node = this.tree.nodes[id];
     if (!node || node.parentId === null || node.children.length === 0) return;
-    this.pushHistory();
-    node.collapsed = !node.collapsed;
+    this.recordPatch([id], () => {
+      node.collapsed = !node.collapsed;
+    });
     this.emit({ kind: 'collapse', affectedNodeId: id });
   }
 
   public setSubtreeCollapsed(nodeId: NodeId, collapsed: boolean): void {
     const root = this.tree.nodes[nodeId];
     if (!root) return;
-    let changed = false;
     const targets: MindmapNodeData[] = [];
 
     const visit = (id: NodeId, isRootNode: boolean) => {
@@ -243,9 +268,8 @@ export class MindmapDocument implements MindmapDocumentAdapter {
       if (!n) return;
       if (!isRootNode && n.parentId !== null && n.children.length > 0) {
         if (Boolean(n.collapsed) !== collapsed) {
-          changed = true;
+          targets.push(n);
         }
-        targets.push(n);
       }
       for (const cid of n.children) {
         visit(cid, false);
@@ -253,12 +277,16 @@ export class MindmapDocument implements MindmapDocumentAdapter {
     };
 
     visit(nodeId, nodeId === this.tree.rootId);
-    if (!changed) return;
+    if (targets.length === 0) return;
 
-    this.pushHistory();
-    for (const n of targets) {
-      n.collapsed = collapsed ? true : undefined;
-    }
+    this.recordPatch(
+      targets.map((n) => n.id),
+      () => {
+        for (const n of targets) {
+          n.collapsed = collapsed ? true : undefined;
+        }
+      }
+    );
     this.emit({ kind: 'collapse', affectedNodeId: nodeId });
   }
 
@@ -268,26 +296,27 @@ export class MindmapDocument implements MindmapDocumentAdapter {
     const parent = this.tree.nodes[target.parentId];
     if (!parent) return null;
 
-    this.pushHistory();
-    const idx = parent.children.indexOf(nodeId);
     const promoted = [...target.children];
-
-    for (const cid of promoted) {
-      const child = this.tree.nodes[cid];
-      if (!child) continue;
-      child.parentId = parent.id;
-      if (parent.parentId === null && target.side) {
-        child.side = target.side;
+    const touched = [parent.id, nodeId, ...promoted];
+    this.recordPatch(touched, () => {
+      const idx = parent.children.indexOf(nodeId);
+      for (const cid of promoted) {
+        const child = this.tree.nodes[cid];
+        if (!child) continue;
+        child.parentId = parent.id;
+        if (parent.parentId === null && target.side) {
+          child.side = target.side;
+        }
       }
-    }
 
-    if (idx !== -1) {
-      parent.children.splice(idx, 1, ...promoted);
-    } else {
-      parent.children.push(...promoted);
-    }
+      if (idx !== -1) {
+        parent.children.splice(idx, 1, ...promoted);
+      } else {
+        parent.children.push(...promoted);
+      }
 
-    delete this.tree.nodes[nodeId];
+      delete this.tree.nodes[nodeId];
+    });
     const fallbackId = promoted[0] ?? parent.id;
     this.emit({ kind: 'delete', affectedNodeId: fallbackId });
     return fallbackId;
@@ -296,8 +325,6 @@ export class MindmapDocument implements MindmapDocumentAdapter {
   public deleteNodes(ids: NodeId[]): NodeId | null {
     const valid = ids.filter((id) => id !== this.tree.rootId && Boolean(this.tree.nodes[id]));
     if (valid.length === 0) return null;
-
-    this.pushHistory();
 
     // Compute fallback selection before deleting
     const first = this.tree.nodes[valid[0]];
@@ -323,16 +350,25 @@ export class MindmapDocument implements MindmapDocumentAdapter {
     };
     for (const id of valid) collectSubtree(id);
 
+    const survivingParents = new Set<NodeId>();
     for (const id of toDelete) {
       const n = this.tree.nodes[id];
-      if (n && n.parentId && !toDelete.has(n.parentId)) {
-        const p = this.tree.nodes[n.parentId];
+      if (n && n.parentId && !toDelete.has(n.parentId) && this.tree.nodes[n.parentId]) {
+        survivingParents.add(n.parentId);
+      }
+    }
+
+    this.recordPatch([...toDelete, ...survivingParents], () => {
+      for (const pid of survivingParents) {
+        const p = this.tree.nodes[pid];
         if (p) {
-          p.children = p.children.filter((cid) => cid !== id);
+          p.children = p.children.filter((cid) => !toDelete.has(cid));
         }
       }
-      delete this.tree.nodes[id];
-    }
+      for (const id of toDelete) {
+        delete this.tree.nodes[id];
+      }
+    });
 
     if (fallbackId && toDelete.has(fallbackId)) {
       fallbackId = this.tree.rootId;
@@ -364,29 +400,29 @@ export class MindmapDocument implements MindmapDocumentAdapter {
     const oldParent = this.tree.nodes[node.parentId];
     if (!oldParent) return false;
 
-    this.pushHistory();
+    this.recordPatch([nodeId, oldParent.id, newParentId], () => {
+      const oldIdx = oldParent.children.indexOf(nodeId);
+      if (oldIdx !== -1) {
+        oldParent.children.splice(oldIdx, 1);
+      }
 
-    const oldIdx = oldParent.children.indexOf(nodeId);
-    if (oldIdx !== -1) {
-      oldParent.children.splice(oldIdx, 1);
-    }
+      let targetIdx = insertIndex ?? newParent.children.length;
+      if (oldParent.id === newParent.id && oldIdx !== -1 && targetIdx > oldIdx) {
+        targetIdx--;
+      }
+      targetIdx = Math.max(0, Math.min(newParent.children.length, targetIdx));
 
-    let targetIdx = insertIndex ?? newParent.children.length;
-    if (oldParent.id === newParent.id && oldIdx !== -1 && targetIdx > oldIdx) {
-      targetIdx--;
-    }
-    targetIdx = Math.max(0, Math.min(newParent.children.length, targetIdx));
-
-    newParent.children.splice(targetIdx, 0, nodeId);
-    node.parentId = newParentId;
-    if (newParent.collapsed) {
-      newParent.collapsed = false;
-    }
-    if (newParentId === this.tree.rootId && side) {
-      node.side = side;
-    } else if (newParentId !== this.tree.rootId) {
-      delete node.side;
-    }
+      newParent.children.splice(targetIdx, 0, nodeId);
+      node.parentId = newParentId;
+      if (newParent.collapsed) {
+        newParent.collapsed = false;
+      }
+      if (newParentId === this.tree.rootId && side) {
+        node.side = side;
+      } else if (newParentId !== this.tree.rootId) {
+        delete node.side;
+      }
+    });
 
     this.emit({ kind: 'move', affectedNodeId: nodeId });
     return true;
@@ -427,59 +463,96 @@ export class MindmapDocument implements MindmapDocumentAdapter {
     const parent = this.tree.nodes[parentId];
     if (!parent || subtree.length === 0) return [];
 
-    this.pushHistory();
     const topIds: NodeId[] = [];
-
-    const insertRecursive = (
-      pid: NodeId,
-      items: Array<{ text: string; children?: Array<any> }>
-    ) => {
-      const pNode = this.tree.nodes[pid];
-      if (!pNode) return;
-      for (const item of items) {
-        const id = createNodeId();
-        this.tree.nodes[id] = {
-          id,
-          parentId: pid,
-          text: item.text || '新主题',
-          children: [],
-        };
-        pNode.children.push(id);
-        if (pid === parentId) topIds.push(id);
-        if (item.children && item.children.length > 0) {
-          insertRecursive(id, item.children);
+    this.recordPatch([parentId], (track) => {
+      const insertRecursive = (
+        pid: NodeId,
+        items: Array<{ text: string; children?: Array<any> }>
+      ) => {
+        const pNode = this.tree.nodes[pid];
+        if (!pNode) return;
+        for (const item of items) {
+          const id = createNodeId();
+          track(id);
+          this.tree.nodes[id] = {
+            id,
+            parentId: pid,
+            text: item.text || '新主题',
+            children: [],
+          };
+          pNode.children.push(id);
+          if (pid === parentId) topIds.push(id);
+          if (item.children && item.children.length > 0) {
+            insertRecursive(id, item.children);
+          }
         }
-      }
-    };
+      };
 
-    insertRecursive(parentId, subtree);
-    if (parent.collapsed) parent.collapsed = false;
+      insertRecursive(parentId, subtree);
+      if (parent.collapsed) parent.collapsed = false;
+    });
+
     this.emit({ kind: 'add', affectedNodeId: topIds[0] });
     return topIds;
   }
 
   public undo(): boolean {
-    const prev = this.undoStack.pop();
-    if (!prev) return false;
-    this.redoStack.push(cloneTree(this.tree));
-    this.tree = prev;
+    const patch = this.undoStack.pop();
+    if (!patch) return false;
+    this.applyNodeSnapshots(patch.prevRootId, patch.before);
+    this.redoStack.push(patch);
     this.emit({ kind: 'undo' });
     return true;
   }
 
   public redo(): boolean {
-    const next = this.redoStack.pop();
-    if (!next) return false;
-    this.undoStack.push(cloneTree(this.tree));
-    this.tree = next;
+    const patch = this.redoStack.pop();
+    if (!patch) return false;
+    this.applyNodeSnapshots(patch.nextRootId, patch.after);
+    this.undoStack.push(patch);
     this.emit({ kind: 'redo' });
     return true;
   }
 
-  private pushHistory(): void {
-    // Skip deep-cloning undo snapshots for massive stress-test trees (> 5,000 nodes) to stay snappy
-    if (Object.keys(this.tree.nodes).length > 5000) return;
-    this.undoStack.push(cloneTree(this.tree));
+  private applyNodeSnapshots(
+    rootId: NodeId,
+    snapshots: Map<NodeId, MindmapNodeData | null>
+  ): void {
+    this.tree.rootId = rootId;
+    for (const [id, snap] of snapshots) {
+      if (snap === null) {
+        delete this.tree.nodes[id];
+      } else {
+        this.tree.nodes[id] = cloneNode(snap);
+      }
+    }
+  }
+
+  private recordPatch(
+    touchedBefore: Iterable<NodeId>,
+    mutate: (track: (id: NodeId) => void) => void
+  ): void {
+    const prevRootId = this.tree.rootId;
+    const before = new Map<NodeId, MindmapNodeData | null>();
+    const track = (id: NodeId) => {
+      if (before.has(id)) return;
+      const existing = this.tree.nodes[id];
+      before.set(id, existing ? cloneNode(existing) : null);
+    };
+    for (const id of touchedBefore) {
+      track(id);
+    }
+
+    mutate(track);
+
+    const nextRootId = this.tree.rootId;
+    const after = new Map<NodeId, MindmapNodeData | null>();
+    for (const id of before.keys()) {
+      const current = this.tree.nodes[id];
+      after.set(id, current ? cloneNode(current) : null);
+    }
+
+    this.undoStack.push({ prevRootId, nextRootId, before, after });
     if (this.undoStack.length > MAX_HISTORY) {
       this.undoStack.shift();
     }

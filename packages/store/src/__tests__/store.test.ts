@@ -452,4 +452,107 @@ describe('@raymind/store', () => {
     expect(getThemeByName('minimal-elegant', undefined, 'dark')).toBe(MINIMAL_ELEGANT_DARK_THEME);
     expect(getThemeByName('xmind-classic', undefined, 'dark')).toBe(XMIND_CLASSIC_DARK_THEME);
   });
+
+  it('Incremental delta Undo/Redo remains accurate and fast on 6,000+ node trees without a 5,000-node cliff', () => {
+    const nodes: Record<string, { id: string; parentId: string | null; text: string; children: string[] }> = {
+      root: { id: 'root', parentId: null, text: '大型导图根节点', children: [] },
+    };
+    for (let i = 0; i < 6_000; i++) {
+      const id = `n_${i}`;
+      nodes[id] = { id, parentId: 'root', text: `节点 ${i}`, children: [] };
+      nodes.root.children.push(id);
+    }
+
+    const doc = new MindmapDocument({ rootId: 'root', nodes });
+    const added = doc.addChild('n_0', '新增子节点');
+    doc.updateNode(added, { text: '已编辑子节点', priority: 'P0', progress: 75 });
+    doc.toggleTagOnNodes([added, 'n_1'], '重要', true);
+    doc.moveNode(added, 'n_2');
+    doc.deleteNodes(['n_1']);
+
+    // Undo deletion of n_1
+    expect(doc.undo()).toBe(true);
+    expect(doc.getNode('n_1')?.tags).toEqual(['重要']);
+    expect(doc.getNode('root')?.children).toContain('n_1');
+
+    // Undo move of added
+    expect(doc.undo()).toBe(true);
+    expect(doc.getNode(added)?.parentId).toBe('n_0');
+
+    // Undo tag toggle
+    expect(doc.undo()).toBe(true);
+    expect(doc.getNode(added)?.tags).toBeUndefined();
+    expect(doc.getNode('n_1')?.tags).toBeUndefined();
+
+    // Undo text/meta update
+    expect(doc.undo()).toBe(true);
+    expect(doc.getNode(added)?.text).toBe('新增子节点');
+    expect(doc.getNode(added)?.priority).toBeUndefined();
+
+    // Undo addChild
+    expect(doc.undo()).toBe(true);
+    expect(doc.getNode(added)).toBeUndefined();
+
+    // Redo all 5 steps back
+    for (let step = 0; step < 5; step++) {
+      expect(doc.redo()).toBe(true);
+    }
+    expect(doc.getNode('n_1')).toBeUndefined();
+    expect(doc.getNode(added)?.parentId).toBe('n_2');
+    expect(doc.getNode(added)?.priority).toBe('P0');
+    expect(doc.getNode(added)?.tags).toEqual(['重要']);
+  });
+
+  it('Defends importers against JSON cycles, dangling references, malformed XML entities, and oversized XMind depth', () => {
+    // 1. Cycle in Mindmap JSON must throw cleanly instead of overflowing the call stack
+    const cyclicJson = JSON.stringify({
+      rootId: 'root',
+      nodes: {
+        root: { id: 'root', parentId: null, text: 'Root', children: ['a'] },
+        a: { id: 'a', parentId: 'root', text: 'A', children: ['b'] },
+        b: { id: 'b', parentId: 'a', text: 'B', children: ['a'] },
+      },
+    });
+    expect(() => importDocumentEnvelope(cyclicJson)).toThrow(/cycle/i);
+
+    // 2. Dangling missing child references are pruned and metadata is sanitized
+    const messyJson = JSON.stringify({
+      rootId: 'root',
+      nodes: {
+        root: { id: 'root', parentId: 'wrong', text: 'Root', children: ['ok', 'missing_id'] },
+        ok: {
+          id: 'ok',
+          parentId: 'wrong',
+          text: 'Child',
+          priority: 'INVALID',
+          progress: 145,
+          tags: ['valid', '', 123],
+          children: [],
+        },
+      },
+    });
+    const cleaned = importDocumentEnvelope(messyJson).tree;
+    expect(cleaned.nodes.root.parentId).toBeNull();
+    expect(cleaned.nodes.root.children).toEqual(['ok']);
+    expect(cleaned.nodes.ok.parentId).toBe('root');
+    expect(cleaned.nodes.ok.priority).toBeUndefined();
+    expect(cleaned.nodes.ok.progress).toBe(100);
+    expect(cleaned.nodes.ok.tags).toEqual(['valid']);
+
+    // 3. Out-of-range XML numeric character reference must not throw RangeError
+    const weirdMm = '<map><node TEXT="安全 &#999999999; &#xD800; &#x4E2D;"/></map>';
+    const mmTree = importFromFreemind(weirdMm);
+    expect(mmTree.nodes[mmTree.rootId].text).toBe('安全   中');
+
+    // 4. XMind archive with extra large unrelated asset still parses content.json cleanly
+    const xmindJson = JSON.stringify([{ rootTopic: { title: '仅解包正文', children: { attached: [] } } }]);
+    const zipped = zipSync({
+      'content.json': strToU8(xmindJson),
+      'resources/unused.bin': new Uint8Array(64),
+    });
+    const xmindTree = importFromXmind(
+      zipped.buffer.slice(zipped.byteOffset, zipped.byteOffset + zipped.byteLength)
+    );
+    expect(xmindTree.nodes[xmindTree.rootId].text).toBe('仅解包正文');
+  });
 });

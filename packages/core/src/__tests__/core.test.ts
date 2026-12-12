@@ -498,4 +498,32 @@ describe('@raymind/core', () => {
       (globalThis as unknown as { Path2D: typeof Path2D }).Path2D = prevPath2D;
     }
   });
+
+  it('TextMeasurer isolates cache entries by fontFamily and performs true LRU eviction', () => {
+    const measurer = new TextMeasurer(2);
+    const baseOpts = {
+      fontSize: 14,
+      fontWeight: 500,
+      lineHeight: 20,
+      maxWidth: 200,
+    };
+
+    const aSans = measurer.measureText('Alpha', { ...baseOpts, fontFamily: 'sans-serif' });
+    const aMono = measurer.measureText('Alpha', { ...baseOpts, fontFamily: 'monospace' });
+    // Distinct fontFamily entries must not collide in cache
+    expect(aSans).not.toBe(aMono);
+    expect(measurer.getCacheSize()).toBe(2);
+
+    // Touch aSans to promote it to MRU; inserting Beta should evict aMono (LRU), keeping aSans cached
+    expect(measurer.measureText('Alpha', { ...baseOpts, fontFamily: 'sans-serif' })).toBe(aSans);
+    measurer.measureText('Beta', { ...baseOpts, fontFamily: 'sans-serif' });
+    expect(measurer.getCacheSize()).toBe(2);
+
+    expect(measurer.measureText('Alpha', { ...baseOpts, fontFamily: 'sans-serif' })).toBe(aSans);
+    const aMonoReloaded = measurer.measureText('Alpha', { ...baseOpts, fontFamily: 'monospace' });
+    expect(aMonoReloaded).not.toBe(aMono);
+
+    measurer.clearCache();
+    expect(measurer.getCacheSize()).toBe(0);
+  });
 });

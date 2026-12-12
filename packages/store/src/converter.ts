@@ -37,6 +37,22 @@ function escapeXml(str: string): string {
     .replace(/'/g, '&apos;');
 }
 
+const MAX_IMPORT_DEPTH = 256;
+const MAX_IMPORT_NODES = 100_000;
+const MAX_XMIND_CONTENT_BYTES = 32 * 1024 * 1024;
+const VALID_PRIORITIES = new Set<PriorityLevel>(['P0', 'P1', 'P2', 'P3']);
+
+function safeFromCodePoint(code: number): string {
+  if (!Number.isInteger(code) || code < 0 || code > 0x10ffff) return '';
+  // Reject lone UTF-16 surrogate code points
+  if (code >= 0xd800 && code <= 0xdfff) return '';
+  try {
+    return String.fromCodePoint(code);
+  } catch {
+    return '';
+  }
+}
+
 function unescapeXml(str: string): string {
   return str.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_m, entity: string) => {
     if (entity === 'amp') return '&';
@@ -45,12 +61,10 @@ function unescapeXml(str: string): string {
     if (entity === 'quot') return '"';
     if (entity === 'apos') return "'";
     if (entity.startsWith('#x') || entity.startsWith('#X')) {
-      const code = Number.parseInt(entity.slice(2), 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+      return safeFromCodePoint(Number.parseInt(entity.slice(2), 16));
     }
     if (entity.startsWith('#')) {
-      const code = Number.parseInt(entity.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+      return safeFromCodePoint(Number.parseInt(entity.slice(1), 10));
     }
     return '';
   });
@@ -425,10 +439,26 @@ function mapXMindProgress(markers?: Array<{ markerId?: string }>): number | unde
 }
 
 export function importFromXmind(buffer: ArrayBuffer): MindmapTreeData {
-  const files = unzipSync(new Uint8Array(buffer));
+  let rejectedOversize = false;
+  const files = unzipSync(new Uint8Array(buffer), {
+    filter: (file) => {
+      if (file.name !== 'content.json') return false;
+      if (file.originalSize > MAX_XMIND_CONTENT_BYTES) {
+        rejectedOversize = true;
+        return false;
+      }
+      return true;
+    },
+  });
+  if (rejectedOversize) {
+    throw new Error('Invalid .xmind file: content.json exceeds safety size limit (32 MB).');
+  }
   const contentBytes = files['content.json'];
   if (!contentBytes) {
     throw new Error('Invalid .xmind file: content.json not found (requires XMind Zen / XMind 2020+).');
+  }
+  if (contentBytes.byteLength > MAX_XMIND_CONTENT_BYTES) {
+    throw new Error('Invalid .xmind file: content.json exceeds safety size limit (32 MB).');
   }
 
   const sheets = JSON.parse(strFromU8(contentBytes)) as Array<{ rootTopic?: XMindTopic }>;
@@ -438,28 +468,40 @@ export function importFromXmind(buffer: ArrayBuffer): MindmapTreeData {
   }
 
   const nodes: Record<NodeId, MindmapNodeData> = {};
+  let nodeCount = 0;
 
-  const convertTopic = (topic: XMindTopic, parentId: NodeId | null): NodeId => {
+  const convertTopic = (topic: XMindTopic, parentId: NodeId | null, depth: number): NodeId => {
+    if (depth > MAX_IMPORT_DEPTH) {
+      throw new Error(`Invalid .xmind file: hierarchy depth exceeds ${MAX_IMPORT_DEPTH}.`);
+    }
+    if (++nodeCount > MAX_IMPORT_NODES) {
+      throw new Error(`Invalid .xmind file: node count exceeds ${MAX_IMPORT_NODES}.`);
+    }
     const id = createNodeId(parentId ? 'xm' : 'root');
-    const attached = topic.children?.attached ?? [];
+    const attached = Array.isArray(topic.children?.attached) ? topic.children.attached : [];
+    const labels = Array.isArray(topic.labels)
+      ? topic.labels.filter((l): l is string => typeof l === 'string' && l.trim().length > 0)
+      : [];
     const node: MindmapNodeData = {
       id,
       parentId,
-      text: (topic.title ?? '未命名主题').trim() || '未命名主题',
+      text: (typeof topic.title === 'string' ? topic.title : '未命名主题').trim() || '未命名主题',
       collapsed: topic.branch === 'folded' && parentId !== null ? true : undefined,
       priority: mapXMindPriority(topic.markers),
       progress: mapXMindProgress(topic.markers),
-      tags: topic.labels && topic.labels.length > 0 ? [...topic.labels] : undefined,
+      tags: labels.length > 0 ? labels : undefined,
       children: [],
     };
     nodes[id] = node;
     for (const child of attached) {
-      node.children.push(convertTopic(child, id));
+      if (child && typeof child === 'object') {
+        node.children.push(convertTopic(child, id, depth + 1));
+      }
     }
     return id;
   };
 
-  const rootId = convertTopic(rootTopic, null);
+  const rootId = convertTopic(rootTopic, null, 0);
   return { rootId, nodes };
 }
 
@@ -694,12 +736,19 @@ export function importFromFreemind(xml: string): MindmapTreeData {
   }
 
   const nodes: Record<NodeId, MindmapNodeData> = {};
+  let nodeCount = 0;
 
   const convertNode = (
     el: XmlElement,
     parentId: NodeId | null,
     depth: number
   ): NodeId => {
+    if (depth > MAX_IMPORT_DEPTH) {
+      throw new Error(`Invalid FreeMind (.mm) file: hierarchy depth exceeds ${MAX_IMPORT_DEPTH}.`);
+    }
+    if (++nodeCount > MAX_IMPORT_NODES) {
+      throw new Error(`Invalid FreeMind (.mm) file: node count exceeds ${MAX_IMPORT_NODES}.`);
+    }
     const id = createNodeId(parentId ? 'fm' : 'root');
     const childElements = el.children.filter((c): c is XmlElement => typeof c !== 'string');
 
@@ -819,22 +868,132 @@ export function exportDocumentEnvelope(
   return JSON.stringify(envelope, null, 2);
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Validates and normalizes an untrusted MindmapTreeData object:
+ * - Rejects cycles, shared-parent diamonds, malformed `children`, and excessive depth/size
+ * - Rebuilds clean `parentId` links, prunes dangling missing child IDs, and sanitizes metadata
+ */
+export function validateAndNormalizeTree(raw: unknown): MindmapTreeData {
+  if (!isPlainRecord(raw) || typeof raw.rootId !== 'string' || !raw.rootId.trim()) {
+    throw new Error('Invalid Mindmap JSON format: missing rootId.');
+  }
+  if (!isPlainRecord(raw.nodes)) {
+    throw new Error('Invalid Mindmap JSON format: missing nodes dictionary.');
+  }
+
+  const rootId = raw.rootId;
+  const rawNodes = raw.nodes;
+  if (!Object.prototype.hasOwnProperty.call(rawNodes, rootId) || !isPlainRecord(rawNodes[rootId])) {
+    throw new Error('Invalid Mindmap JSON format: root node not found.');
+  }
+
+  const cleanNodes: Record<NodeId, MindmapNodeData> = {};
+  const visited = new Set<NodeId>();
+  const ancestors = new Set<NodeId>();
+  let count = 0;
+
+  const walk = (id: NodeId, parentId: NodeId | null, depth: number): void => {
+    if (ancestors.has(id)) {
+      throw new Error(`Invalid Mindmap JSON format: cycle detected at node "${id}".`);
+    }
+    if (visited.has(id)) {
+      throw new Error(`Invalid Mindmap JSON format: duplicate parent reference to node "${id}".`);
+    }
+    if (depth > MAX_IMPORT_DEPTH) {
+      throw new Error(`Invalid Mindmap JSON format: hierarchy depth exceeds ${MAX_IMPORT_DEPTH}.`);
+    }
+    if (++count > MAX_IMPORT_NODES) {
+      throw new Error(`Invalid Mindmap JSON format: node count exceeds ${MAX_IMPORT_NODES}.`);
+    }
+
+    const rawNode = rawNodes[id];
+    if (!isPlainRecord(rawNode)) {
+      throw new Error(`Invalid Mindmap JSON format: malformed node "${id}".`);
+    }
+    if (rawNode.children !== undefined && !Array.isArray(rawNode.children)) {
+      throw new Error(`Invalid Mindmap JSON format: node "${id}" has non-array children.`);
+    }
+
+    visited.add(id);
+    ancestors.add(id);
+
+    const rawChildren = Array.isArray(rawNode.children) ? rawNode.children : [];
+    const validChildren: NodeId[] = [];
+    for (const cid of rawChildren) {
+      if (typeof cid !== 'string') continue;
+      if (!Object.prototype.hasOwnProperty.call(rawNodes, cid) || !isPlainRecord(rawNodes[cid])) {
+        // Silently prune dangling child references from corrupted exports
+        continue;
+      }
+      validChildren.push(cid);
+    }
+
+    const priority =
+      typeof rawNode.priority === 'string' && VALID_PRIORITIES.has(rawNode.priority as PriorityLevel)
+        ? (rawNode.priority as PriorityLevel)
+        : undefined;
+
+    const progress =
+      typeof rawNode.progress === 'number' && Number.isFinite(rawNode.progress)
+        ? Math.max(0, Math.min(100, Math.round(rawNode.progress)))
+        : undefined;
+
+    const tags = Array.isArray(rawNode.tags)
+      ? rawNode.tags.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+      : [];
+
+    const side =
+      depth === 1 && (rawNode.side === 'left' || rawNode.side === 'right')
+        ? rawNode.side
+        : undefined;
+
+    const clean: MindmapNodeData = {
+      id,
+      parentId,
+      text: typeof rawNode.text === 'string' ? rawNode.text : '',
+      children: validChildren,
+    };
+    if (parentId !== null && rawNode.collapsed === true) clean.collapsed = true;
+    if (side) clean.side = side;
+    if (priority) clean.priority = priority;
+    if (progress !== undefined) clean.progress = progress;
+    if (tags.length > 0) clean.tags = tags;
+    if (typeof rawNode.note === 'string' && rawNode.note.length > 0) clean.note = rawNode.note;
+
+    cleanNodes[id] = clean;
+
+    for (const cid of validChildren) {
+      walk(cid, id, depth + 1);
+    }
+
+    ancestors.delete(id);
+  };
+
+  walk(rootId, null, 0);
+  return { rootId, nodes: cleanNodes };
+}
+
 export function importDocumentEnvelope(json: string): {
   tree: MindmapTreeData;
   meta?: MindmapFileMeta;
 } {
   const parsed = JSON.parse(json) as Partial<MindmapFileEnvelope> & Partial<MindmapTreeData>;
   if (
-    parsed &&
+    isPlainRecord(parsed) &&
     parsed.schemaVersion === MINDMAP_FILE_SCHEMA_VERSION &&
-    parsed.tree &&
-    typeof parsed.tree.rootId === 'string' &&
-    Boolean(parsed.tree.nodes?.[parsed.tree.rootId])
+    parsed.tree
   ) {
-    return { tree: parsed.tree, meta: parsed.meta };
+    return {
+      tree: validateAndNormalizeTree(parsed.tree),
+      meta: isPlainRecord(parsed.meta) ? (parsed.meta as MindmapFileMeta) : undefined,
+    };
   }
-  if (parsed && typeof parsed.rootId === 'string' && parsed.nodes?.[parsed.rootId]) {
-    return { tree: parsed as MindmapTreeData };
+  if (isPlainRecord(parsed) && typeof parsed.rootId === 'string') {
+    return { tree: validateAndNormalizeTree(parsed) };
   }
   throw new Error('Invalid Mindmap JSON format.');
 }

@@ -65,7 +65,7 @@ export function createTauriPlatformHost(): PlatformHost {
 
   const makeOpenedFileFromPath = (path: string): OpenedFileResult => {
     const readBytes = async (): Promise<Uint8Array> => {
-      const raw = await invoke<number[]>('read_mindmap_file', { path });
+      const raw = await invoke<ArrayBuffer>('read_mindmap_file', { path });
       return new Uint8Array(raw);
     };
     return {
@@ -74,6 +74,14 @@ export function createTauriPlatformHost(): PlatformHost {
       bytes: readBytes,
       text: async () => new TextDecoder('utf-8').decode(await readBytes()),
     };
+  };
+
+  const writeRawFile = async (path: string, bytes: Uint8Array): Promise<void> => {
+    await invoke('write_mindmap_file', bytes, {
+      headers: {
+        'x-file-path': encodeURIComponent(path),
+      },
+    });
   };
 
   const saveDocumentSnapshot = async (doc: StoredDocumentSnapshot): Promise<boolean> => {
@@ -177,8 +185,7 @@ export function createTauriPlatformHost(): PlatformHost {
         })),
       });
       if (!chosen) return false;
-      const bytes = Array.from(new TextEncoder().encode(content));
-      await invoke('write_mindmap_file', { path: chosen, bytes });
+      await writeRawFile(chosen, new TextEncoder().encode(content));
       return true;
     },
 
@@ -198,8 +205,7 @@ export function createTauriPlatformHost(): PlatformHost {
           })),
         }));
       if (!targetPath) return null;
-      const bytes = Array.from(new TextEncoder().encode(content));
-      await invoke('write_mindmap_file', { path: targetPath, bytes });
+      await writeRawFile(targetPath, new TextEncoder().encode(content));
       return targetPath;
     },
 
@@ -217,7 +223,7 @@ export function createTauriPlatformHost(): PlatformHost {
         })),
       });
       if (!chosen) return false;
-      await invoke('write_mindmap_file', { path: chosen, bytes: Array.from(bytes) });
+      await writeRawFile(chosen, bytes);
       return true;
     },
 

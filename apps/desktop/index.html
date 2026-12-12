@@ -6,35 +6,7 @@
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>RayMind</title>
     <link rel="stylesheet" href="/src/styles.css" />
-    <script>
-      (function () {
-        var t = localStorage.getItem('raymind-theme') || 'classic-light';
-        var savedMode = localStorage.getItem('raymind-color-mode');
-        var isDark = savedMode ? savedMode === 'dark' : t === 'xmind-dark';
-        var bg = isDark
-          ? t === 'minimal-elegant' || t === 'solid-color'
-            ? '#121621'
-            : '#131722'
-          : t === 'xmind-classic'
-            ? '#FFFFFF'
-            : t === 'minimal-elegant' || t === 'solid-color'
-              ? '#FAFBFD'
-              : '#F5F6F7';
-        var bgRgb = isDark
-          ? t === 'minimal-elegant' || t === 'solid-color'
-            ? '18, 22, 33'
-            : '19, 23, 34'
-          : t === 'xmind-classic'
-            ? '255, 255, 255'
-            : t === 'minimal-elegant' || t === 'solid-color'
-              ? '250, 251, 253'
-              : '245, 246, 247';
-        document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
-        document.documentElement.style.setProperty('--bg-canvas', bg);
-        document.documentElement.style.setProperty('--bg-canvas-rgb', bgRgb);
-        document.documentElement.style.background = bg;
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <!-- Invisible native window drag strip for frameless macOS overlay titlebar -->

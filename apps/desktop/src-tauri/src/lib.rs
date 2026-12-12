@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -10,6 +12,10 @@ const ALLOWED_READ_EXTS: &[&str] = &[
     "mindmap", "json", "xmind", "mm", "xml", "md", "markdown", "txt",
 ];
 const ALLOWED_WRITE_EXTS: &[&str] = &["mindmap", "json", "md", "svg", "png"];
+const MAX_READ_FILE_BYTES: u64 = 50 * 1024 * 1024;
+const MAX_WRITE_FILE_BYTES: usize = 100 * 1024 * 1024;
+
+static ATOMIC_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn has_allowed_extension(path: &Path, allowed: &[&str]) -> bool {
     path.extension()
@@ -36,6 +42,83 @@ fn sanitize_draft_id(id: &str) -> String {
     }
 }
 
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn percent_decode_utf8(input: &str) -> Result<String, String> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return Err("Incomplete percent-escape in path header".to_string());
+            }
+            let hi = hex_nibble(bytes[i + 1])
+                .ok_or_else(|| "Invalid hex digit in path header".to_string())?;
+            let lo = hex_nibble(bytes[i + 2])
+                .ok_or_else(|| "Invalid hex digit in path header".to_string())?;
+            out.push((hi << 4) | lo);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|e| format!("Invalid UTF-8 path header: {e}"))
+}
+
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create target directory: {e}"))?;
+        }
+    }
+
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("raymind");
+    let seq = ATOMIC_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_name = format!(".{file_name}.{}.{seq}.tmp", std::process::id());
+    let tmp_path = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(tmp_name),
+        _ => PathBuf::from(tmp_name),
+    };
+
+    if let Err(e) = fs::write(&tmp_path, bytes) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Failed to write temporary file: {e}"));
+    }
+
+    if let Err(first_err) = fs::rename(&tmp_path, path) {
+        // On Windows, fs::rename fails if the destination file already exists.
+        #[cfg(target_os = "windows")]
+        {
+            if path.exists() {
+                let _ = fs::remove_file(path);
+                if fs::rename(&tmp_path, path).is_ok() {
+                    return Ok(());
+                }
+            }
+        }
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!(
+            "Failed to commit file {}: {first_err}",
+            path.display()
+        ));
+    }
+
+    Ok(())
+}
+
 fn draft_file_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
     let base = app
         .path()
@@ -48,27 +131,48 @@ fn draft_file_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-fn read_mindmap_file(path: String) -> Result<Vec<u8>, String> {
+fn read_mindmap_file(path: String) -> Result<Response, String> {
     let p = Path::new(&path);
     if !has_allowed_extension(p, ALLOWED_READ_EXTS) {
         return Err(format!("Unsupported file extension: {path}"));
     }
-    fs::read(p).map_err(|e| format!("Failed to read file {path}: {e}"))
+    let meta = fs::metadata(p).map_err(|e| format!("Failed to inspect file {path}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("Target path is not a regular file: {path}"));
+    }
+    if meta.len() > MAX_READ_FILE_BYTES {
+        return Err(format!(
+            "File exceeds maximum supported size ({} MB): {path}",
+            MAX_READ_FILE_BYTES / (1024 * 1024)
+        ));
+    }
+    let bytes = fs::read(p).map_err(|e| format!("Failed to read file {path}: {e}"))?;
+    Ok(Response::new(bytes))
 }
 
 #[tauri::command]
-fn write_mindmap_file(path: String, bytes: Vec<u8>) -> Result<(), String> {
+fn write_mindmap_file(request: Request<'_>) -> Result<(), String> {
+    let encoded_path = request
+        .headers()
+        .get("x-file-path")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| "Missing x-file-path header".to_string())?;
+    let path = percent_decode_utf8(encoded_path)?;
     let p = Path::new(&path);
     if !has_allowed_extension(p, ALLOWED_WRITE_EXTS) {
         return Err(format!("Unsupported export extension: {path}"));
     }
-    if let Some(parent) = p.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)
-                .map_err(|e| format!("Failed to create target directory: {e}"))?;
-        }
+
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected raw binary request body".to_string());
+    };
+    if bytes.len() > MAX_WRITE_FILE_BYTES {
+        return Err(format!(
+            "Export payload exceeds maximum supported size ({} MB)",
+            MAX_WRITE_FILE_BYTES / (1024 * 1024)
+        ));
     }
-    fs::write(p, bytes).map_err(|e| format!("Failed to write file {path}: {e}"))
+    atomic_write(p, bytes)
 }
 
 #[tauri::command]
@@ -77,6 +181,10 @@ fn load_draft_document(app: AppHandle, id: String) -> Result<Option<String>, Str
     if !target.exists() {
         return Ok(None);
     }
+    let meta = fs::metadata(&target).map_err(|e| format!("Failed to inspect draft: {e}"))?;
+    if meta.len() > MAX_READ_FILE_BYTES {
+        return Err("Draft file exceeds maximum supported size".to_string());
+    }
     fs::read_to_string(&target)
         .map(Some)
         .map_err(|e| format!("Failed to read draft: {e}"))
@@ -84,10 +192,11 @@ fn load_draft_document(app: AppHandle, id: String) -> Result<Option<String>, Str
 
 #[tauri::command]
 fn save_draft_document(app: AppHandle, id: String, json: String) -> Result<(), String> {
+    if json.len() > MAX_WRITE_FILE_BYTES {
+        return Err("Draft payload exceeds maximum supported size".to_string());
+    }
     let target = draft_file_path(&app, &id)?;
-    let tmp = target.with_extension("json.tmp");
-    fs::write(&tmp, json).map_err(|e| format!("Failed to write draft temp file: {e}"))?;
-    fs::rename(&tmp, &target).map_err(|e| format!("Failed to commit draft file: {e}"))
+    atomic_write(&target, json.as_bytes())
 }
 
 #[tauri::command]
@@ -302,4 +411,68 @@ pub fn run() {
         #[cfg(not(target_os = "macos"))]
         let _ = (app_handle, event);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_allowed_extensions_case_insensitively() {
+        assert!(has_allowed_extension(
+            Path::new("demo.MINDMAP"),
+            ALLOWED_READ_EXTS
+        ));
+        assert!(has_allowed_extension(
+            Path::new("export.PNG"),
+            ALLOWED_WRITE_EXTS
+        ));
+        assert!(!has_allowed_extension(
+            Path::new("secret.sh"),
+            ALLOWED_READ_EXTS
+        ));
+        assert!(!has_allowed_extension(
+            Path::new("noext"),
+            ALLOWED_WRITE_EXTS
+        ));
+    }
+
+    #[test]
+    fn sanitizes_draft_ids() {
+        assert_eq!(sanitize_draft_id("default-mindmap"), "default-mindmap");
+        assert_eq!(sanitize_draft_id("../evil/id"), "___evil_id");
+        assert_eq!(sanitize_draft_id(""), "default");
+    }
+
+    #[test]
+    fn decodes_utf8_percent_encoded_paths() {
+        let encoded = "%2FUsers%2Fray%2F%E6%80%9D%E7%BB%B4%E5%AF%BC%E5%9B%BE%20v1.mindmap.json";
+        assert_eq!(
+            percent_decode_utf8(encoded).unwrap(),
+            "/Users/ray/思维导图 v1.mindmap.json"
+        );
+        assert!(percent_decode_utf8("%ZZ").is_err());
+        assert!(percent_decode_utf8("abc%2").is_err());
+    }
+
+    #[test]
+    fn atomic_write_creates_overwrites_and_leaves_no_temp_files() {
+        let dir = std::env::temp_dir().join(format!("raymind_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let file = dir.join("nested").join("sample.mindmap.json");
+
+        atomic_write(&file, b"{\"v\":1}").expect("initial write");
+        assert_eq!(fs::read(&file).unwrap(), b"{\"v\":1}");
+
+        atomic_write(&file, b"{\"v\":2}").expect("overwrite");
+        assert_eq!(fs::read(&file).unwrap(), b"{\"v\":2}");
+
+        let entries: Vec<_> = fs::read_dir(file.parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .collect();
+        assert_eq!(entries.len(), 1, "expected only target file, no leftover .tmp");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

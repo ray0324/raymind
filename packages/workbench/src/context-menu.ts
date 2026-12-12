@@ -28,6 +28,7 @@ export class ContextMenuController {
   private readonly callbacks: ContextMenuCallbacks;
   private open = false;
   private openedAt = 0;
+  private readonly unsubscribeContextMenu: () => void;
 
   constructor(engine: MindmapEngine, doc: MindmapDocument, callbacks: ContextMenuCallbacks) {
     this.engine = engine;
@@ -41,7 +42,7 @@ export class ContextMenuController {
     this.menuEl.addEventListener('pointerdown', (e) => e.stopPropagation());
     document.body.appendChild(this.menuEl);
 
-    this.engine.on('contextMenu', this.handleOpen);
+    this.unsubscribeContextMenu = this.engine.on('contextMenu', this.handleOpen);
     window.addEventListener('pointerdown', this.handleOutsidePointerDown);
     window.addEventListener('wheel', this.handleWheelDismiss, { passive: true });
     window.addEventListener('resize', this.handleDismiss);
@@ -346,6 +347,7 @@ export class ContextMenuController {
   };
 
   public destroy(): void {
+    this.unsubscribeContextMenu();
     window.removeEventListener('pointerdown', this.handleOutsidePointerDown);
     window.removeEventListener('wheel', this.handleWheelDismiss);
     window.removeEventListener('resize', this.handleDismiss);

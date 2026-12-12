@@ -22,6 +22,7 @@ export class MinimapController {
   private lastViewportKey = '';
   private visible = true;
   private layoutDirty = false;
+  private readonly unsubscribers: Array<() => void> = [];
 
   constructor(canvas: HTMLCanvasElement, engine: MindmapEngine, initialVisible = true) {
     this.canvas = canvas;
@@ -44,26 +45,28 @@ export class MinimapController {
     this.cacheCtx = cctx;
     this.cacheCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    this.engine.on('layoutChange', () => {
-      if (!this.visible) {
-        this.layoutDirty = true;
-        return;
-      }
-      this.rebuildNodesCache();
-      this.renderViewportOnly();
-    });
-    this.engine.on('themeChange', () => {
-      if (!this.visible) {
-        this.layoutDirty = true;
-        return;
-      }
-      this.rebuildNodesCache();
-      this.renderViewportOnly();
-    });
-    this.engine.on('viewportChange', () => {
-      if (!this.visible) return;
-      this.renderViewportOnly();
-    });
+    this.unsubscribers.push(
+      this.engine.on('layoutChange', () => {
+        if (!this.visible) {
+          this.layoutDirty = true;
+          return;
+        }
+        this.rebuildNodesCache();
+        this.renderViewportOnly();
+      }),
+      this.engine.on('themeChange', () => {
+        if (!this.visible) {
+          this.layoutDirty = true;
+          return;
+        }
+        this.rebuildNodesCache();
+        this.renderViewportOnly();
+      }),
+      this.engine.on('viewportChange', () => {
+        if (!this.visible) return;
+        this.renderViewportOnly();
+      })
+    );
 
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
     window.addEventListener('pointermove', this.handlePointerMove);
@@ -198,6 +201,10 @@ export class MinimapController {
   };
 
   public destroy(): void {
+    for (const unsub of this.unsubscribers) {
+      unsub();
+    }
+    this.unsubscribers.length = 0;
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
     window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerUp);

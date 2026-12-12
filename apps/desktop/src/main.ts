@@ -1,9 +1,19 @@
-import { mountWorkbench, showToast } from '@raymind/workbench';
+import { mountWorkbench, showToast, type WorkbenchHandle } from '@raymind/workbench';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask } from '@tauri-apps/plugin-dialog';
 import { createTauriPlatformHost } from './tauri-host';
+
+declare global {
+  interface Window {
+    __mindmap?: {
+      engine: WorkbenchHandle['engine'];
+      doc: WorkbenchHandle['doc'];
+      workbench: WorkbenchHandle;
+    };
+  }
+}
 
 function isEditableElement(el: Element | null): boolean {
   if (!el) return false;
@@ -142,11 +152,19 @@ async function main(): Promise<void> {
     void workbench.engine.pasteFromClipboard();
   });
 
-  // 3. Handle OS drag-and-drop file paths directly onto native desktop window
+  // 3. Handle OS drag-and-drop file paths directly onto native desktop window (including hover feedback)
   const appWindow = getCurrentWindow();
   await appWindow.onDragDropEvent((event) => {
-    if (event.payload.type === 'drop' && event.payload.paths.length > 0) {
-      void workbench.openFilePath(event.payload.paths[0]);
+    const payload = event.payload;
+    if (payload.type === 'enter' || payload.type === 'over') {
+      workbench.setExternalDragOver(true);
+    } else if (payload.type === 'leave') {
+      workbench.setExternalDragOver(false);
+    } else if (payload.type === 'drop') {
+      workbench.setExternalDragOver(false);
+      if (payload.paths.length > 0) {
+        void workbench.openFilePath(payload.paths[0]);
+      }
     }
   });
 
@@ -165,44 +183,46 @@ async function main(): Promise<void> {
     // Ignore when no pending file was passed
   }
 
-  // 5. Unsaved-changes guard when closing native window
+  // 5. Flush pending auto-save draft & guard unsaved local file changes before closing native window
+  let closingWindow = false;
   await appWindow.onCloseRequested(async (event) => {
-    if (!workbench.isDirty()) return;
-    event.preventDefault();
-    const shouldClose = await ask('当前文档仍有未保存到本地文件的修改，确定要直接关闭吗？', {
-      title: '未保存的更改',
-      kind: 'warning',
-      okLabel: '直接关闭',
-      cancelLabel: '取消',
-    });
-    if (shouldClose) {
+    if (closingWindow) return;
+    workbench.flushPendingEdits();
+
+    if (workbench.isDirty()) {
+      event.preventDefault();
+      const shouldClose = await ask('当前文档仍有未保存到本地文件的修改，确定要直接关闭吗？', {
+        title: '未保存的更改',
+        kind: 'warning',
+        okLabel: '直接关闭',
+        cancelLabel: '取消',
+      });
+      if (shouldClose) {
+        closingWindow = true;
+        await workbench.flushDraftNow();
+        await appWindow.destroy();
+      }
+      return;
+    }
+
+    if (workbench.hasPendingDraft()) {
+      event.preventDefault();
+      closingWindow = true;
+      await workbench.flushDraftNow();
       await appWindow.destroy();
     }
   });
 
-  // 6. Global Cmd/Ctrl+S & Cmd/Ctrl+O shortcuts inside desktop window
-  window.addEventListener('keydown', (e) => {
-    const mod = e.metaKey || e.ctrlKey;
-    if (!mod) return;
-    const key = e.key.toLowerCase();
-    if (key === 's') {
-      e.preventDefault();
-      if (e.shiftKey) void workbench.saveAsFile();
-      else void workbench.saveCurrentFile();
-    } else if (key === 'o') {
-      e.preventDefault();
-      void workbench.openAnyDocument();
-    } else if (key === 'n') {
-      e.preventDefault();
-      workbench.newDocument();
-    }
-  });
+  // Note: CmdOrCtrl+N / O / S / Shift+S are handled by native OS menu accelerators in Rust (`menu-action`),
+  // avoiding duplicate WebView keydown triggers across platforms.
 
-  (window as any).__mindmap = {
-    engine: workbench.engine,
-    doc: workbench.doc,
-    workbench,
-  };
+  if (import.meta.env.DEV) {
+    window.__mindmap = {
+      engine: workbench.engine,
+      doc: workbench.doc,
+      workbench,
+    };
+  }
 }
 
 void main();

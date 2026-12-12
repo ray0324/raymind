@@ -122,12 +122,30 @@ export function createWebPlatformHost(): PlatformHost {
         input.accept = options.accept;
         input.style.display = 'none';
         let settled = false;
+        let focusFallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
         const finish = (result: OpenedFileResult | null) => {
           if (settled) return;
           settled = true;
+          if (focusFallbackTimer !== null) {
+            clearTimeout(focusFallbackTimer);
+            focusFallbackTimer = null;
+          }
+          window.removeEventListener('focus', handleWindowFocus);
           input.remove();
           resolve(result);
+        };
+
+        // Fallback for browsers (e.g. older Safari / embedded WebViews) where `<input type="file">`
+        // does not always emit `cancel` when the OS picker is dismissed.
+        const handleWindowFocus = () => {
+          if (settled || focusFallbackTimer !== null) return;
+          focusFallbackTimer = setTimeout(() => {
+            focusFallbackTimer = null;
+            if (!settled && (!input.files || input.files.length === 0)) {
+              finish(null);
+            }
+          }, 450);
         };
 
         input.addEventListener('change', () => {
@@ -144,6 +162,7 @@ export function createWebPlatformHost(): PlatformHost {
         });
 
         input.addEventListener('cancel', () => finish(null));
+        window.addEventListener('focus', handleWindowFocus);
         document.body.appendChild(input);
         input.click();
       });

@@ -55,8 +55,9 @@ export class NodePopoverController {
   private activePanel: PopoverSubPanel = null;
   private suppressedByContextMenu = false;
   private selectedIds: NodeId[] = [];
-  private rafScheduled = false;
+  private rafId: number | null = null;
   private isVisible = false;
+  private destroyed = false;
   private lastLeft = Number.NaN;
   private lastTop = Number.NaN;
   private lastPlacedBelow = false;
@@ -67,6 +68,7 @@ export class NodePopoverController {
     value: number;
   } | null = null;
   private barProgressBtn: HTMLButtonElement | null = null;
+  private readonly unsubscribers: Array<() => void> = [];
 
   constructor(engine: MindmapEngine, doc: MindmapDocument) {
     this.engine = engine;
@@ -90,63 +92,63 @@ export class NodePopoverController {
 
     this.selectedIds = this.engine.getSelectedIds();
 
-    this.engine.on('selectionChange', ({ selectedIds }) => {
-      const prevKey = this.selectedIds.join(',');
-      const nextKey = selectedIds.join(',');
-      if (prevKey !== nextKey) {
-        this.commitPendingProgress();
-        this.activePanel = null;
-      }
-      this.selectedIds = selectedIds;
-      this.scheduleSync(true);
-    });
-
-    this.engine.on('viewportChange', () => {
-      if (
-        this.suppressedByContextMenu ||
-        this.engine.getDragMode() === 'pan' ||
-        this.engine.isInteracting() ||
-        this.selectedIds.length === 0
-      ) {
-        this.hide();
-        return;
-      }
-      this.scheduleSync(false);
-    });
-    this.engine.on('layoutChange', () => {
-      if (this.isScrubbingProgress) return;
-      this.scheduleSync(true);
-    });
-    this.engine.on('themeChange', () => this.scheduleSync(true));
-    this.engine.on('editStart', () => {
-      this.commitPendingProgress();
-      this.activePanel = null;
-      this.hide();
-    });
-    this.engine.on('editEnd', () => this.scheduleSync(true));
-    this.engine.on('interactionChange', ({ active }) => {
-      if (active) {
-        this.commitPendingProgress();
-        this.activePanel = null;
-        this.hide();
-      } else {
+    this.unsubscribers.push(
+      this.engine.on('selectionChange', ({ selectedIds }) => {
+        const prevKey = this.selectedIds.join(',');
+        const nextKey = selectedIds.join(',');
+        if (prevKey !== nextKey) {
+          this.commitPendingProgress();
+          this.activePanel = null;
+        }
+        this.selectedIds = selectedIds;
         this.scheduleSync(true);
-      }
-    });
-    this.engine.on('dragModeChange', ({ mode }) => {
-      if (mode === 'pan') {
+      }),
+      this.engine.on('viewportChange', () => {
+        if (
+          this.suppressedByContextMenu ||
+          this.engine.getDragMode() === 'pan' ||
+          this.engine.isInteracting() ||
+          this.selectedIds.length === 0
+        ) {
+          this.hide();
+          return;
+        }
+        this.scheduleSync(false);
+      }),
+      this.engine.on('layoutChange', () => {
+        if (this.isScrubbingProgress) return;
+        this.scheduleSync(true);
+      }),
+      this.engine.on('themeChange', () => this.scheduleSync(true)),
+      this.engine.on('editStart', () => {
         this.commitPendingProgress();
         this.activePanel = null;
         this.hide();
-      } else {
+      }),
+      this.engine.on('editEnd', () => this.scheduleSync(true)),
+      this.engine.on('interactionChange', ({ active }) => {
+        if (active) {
+          this.commitPendingProgress();
+          this.activePanel = null;
+          this.hide();
+        } else {
+          this.scheduleSync(true);
+        }
+      }),
+      this.engine.on('dragModeChange', ({ mode }) => {
+        if (mode === 'pan') {
+          this.commitPendingProgress();
+          this.activePanel = null;
+          this.hide();
+        } else {
+          this.scheduleSync(true);
+        }
+      }),
+      this.doc.subscribe(() => {
+        if (this.isScrubbingProgress) return;
         this.scheduleSync(true);
-      }
-    });
-
-    this.doc.subscribe(() => {
-      if (this.isScrubbingProgress) return;
-      this.scheduleSync(true);
-    });
+      })
+    );
 
     window.addEventListener('pointerdown', this.handleWindowPointerDown);
     window.addEventListener('keydown', this.handleWindowKeyDown);
@@ -195,13 +197,14 @@ export class NodePopoverController {
   }
 
   private scheduleSync(rerenderContents: boolean): void {
+    if (this.destroyed) return;
     if (rerenderContents) {
       this.renderContents();
     }
-    if (this.rafScheduled) return;
-    this.rafScheduled = true;
-    requestAnimationFrame(() => {
-      this.rafScheduled = false;
+    if (this.rafId !== null) return;
+    this.rafId = requestAnimationFrame(() => {
+      this.rafId = null;
+      if (this.destroyed) return;
       this.updatePosition();
     });
   }
@@ -766,7 +769,16 @@ export class NodePopoverController {
   };
 
   public destroy(): void {
+    this.destroyed = true;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
     this.commitPendingProgress();
+    for (const unsub of this.unsubscribers) {
+      unsub();
+    }
+    this.unsubscribers.length = 0;
     window.removeEventListener('pointerdown', this.handleWindowPointerDown);
     window.removeEventListener('keydown', this.handleWindowKeyDown);
     this.rootEl.remove();

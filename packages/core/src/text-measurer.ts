@@ -27,9 +27,12 @@ function isCJKChar(code: number): boolean {
 export class TextMeasurer {
   private ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
   private cache = new Map<string, TextMeasureResult>();
+  private baselineCache = new Map<string, number>();
+  private readonly maxCacheEntries: number;
   private currentFont = '';
 
-  constructor() {
+  constructor(maxCacheEntries = MAX_CACHE_ENTRIES) {
+    this.maxCacheEntries = Math.max(1, maxCacheEntries);
     if (typeof OffscreenCanvas !== 'undefined') {
       try {
         this.ctx = new OffscreenCanvas(1, 1).getContext('2d');
@@ -45,6 +48,11 @@ export class TextMeasurer {
 
   public clearCache(): void {
     this.cache.clear();
+    this.baselineCache.clear();
+  }
+
+  public getCacheSize(): number {
+    return this.cache.size;
   }
 
   public measureWidth(text: string, fontSize: number, fontWeight: number, fontFamily: string): number {
@@ -66,17 +74,14 @@ export class TextMeasurer {
     return width;
   }
 
-  public measureText(rawText: string, options: TextMeasureOptions): TextMeasureResult {
-    const text = rawText.length > 0 ? rawText : ' ';
-    const key = `${options.fontWeight}|${options.fontSize}|${options.lineHeight}|${options.maxWidth}|${text}`;
-    const cached = this.cache.get(key);
-    if (cached) {
+  private resolveBaselineOffset(font: string, fontSize: number, lineHeight: number): number {
+    const baselineKey = `${font}|${lineHeight}`;
+    const cached = this.baselineCache.get(baselineKey);
+    if (cached !== undefined) {
       return cached;
     }
 
-    const font = `${options.fontWeight} ${options.fontSize}px ${options.fontFamily}`;
-    let baselineOffset = options.lineHeight * 0.5 + options.fontSize * 0.35;
-
+    let baselineOffset = lineHeight * 0.5 + fontSize * 0.35;
     if (this.ctx) {
       if (this.currentFont !== font) {
         this.ctx.font = font;
@@ -89,9 +94,27 @@ export class TextMeasurer {
         metrics.actualBoundingBoxAscent > 0
       ) {
         const glyphH = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
-        baselineOffset = (options.lineHeight - glyphH) * 0.5 + metrics.actualBoundingBoxAscent;
+        baselineOffset = (lineHeight - glyphH) * 0.5 + metrics.actualBoundingBoxAscent;
       }
     }
+
+    this.baselineCache.set(baselineKey, baselineOffset);
+    return baselineOffset;
+  }
+
+  public measureText(rawText: string, options: TextMeasureOptions): TextMeasureResult {
+    const text = rawText.length > 0 ? rawText : ' ';
+    const key = `${options.fontWeight}|${options.fontSize}|${options.lineHeight}|${options.maxWidth}|${options.fontFamily}|${text}`;
+    const cached = this.cache.get(key);
+    if (cached) {
+      // Refresh recency for true LRU eviction
+      this.cache.delete(key);
+      this.cache.set(key, cached);
+      return cached;
+    }
+
+    const font = `${options.fontWeight} ${options.fontSize}px ${options.fontFamily}`;
+    const baselineOffset = this.resolveBaselineOffset(font, options.fontSize, options.lineHeight);
 
     const paragraphs = rawText.split('\n');
     const lines: MeasuredLine[] = [];
@@ -123,7 +146,7 @@ export class TextMeasurer {
       baselineOffset,
     };
 
-    if (this.cache.size >= MAX_CACHE_ENTRIES) {
+    if (this.cache.size >= this.maxCacheEntries) {
       const firstKey = this.cache.keys().next().value;
       if (firstKey !== undefined) {
         this.cache.delete(firstKey);
