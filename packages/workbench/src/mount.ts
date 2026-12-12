@@ -110,16 +110,16 @@ function setSessionView(view: 'welcome' | 'editor'): void {
 
 const COLOR_MODE_SVGS: Record<ColorMode, string> = {
   light:
-    '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.7 6.7 0 0 0 9.8 9.8Z" /></svg>',
+    '<svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.7 6.7 0 0 0 9.8 9.8Z" /></svg>',
   dark:
-    '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2.2" /><path d="M12 19.8V22" /><path d="m4.93 4.93 1.56 1.56" /><path d="m17.51 17.51 1.56 1.56" /><path d="M2 12h2.2" /><path d="M19.8 12H22" /><path d="m6.49 17.51-1.56 1.56" /><path d="m19.07 4.93-1.56 1.56" /></svg>',
+    '<svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2.2" /><path d="M12 19.8V22" /><path d="m4.93 4.93 1.56 1.56" /><path d="m17.51 17.51 1.56 1.56" /><path d="M2 12h2.2" /><path d="M19.8 12H22" /><path d="m6.49 17.51-1.56 1.56" /><path d="m19.07 4.93-1.56 1.56" /></svg>',
 };
 
 const STRUCTURE_TRIGGER_SVGS: Record<LayoutMode, string> = {
   right:
-    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M8 12c3 0 4-6 10-6" /><path d="M8 12c3 0 4 6 10 6" /></svg>',
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M8 12c3 0 4-6 10-6" /><path d="M8 12c3 0 4 6 10 6" /></svg>',
   mindmap:
-    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M12 12c2 0 2.5-5.5 6.5-5.5" /><path d="M12 12c2 0 2.5 5.5 6.5 5.5" /><path d="M12 12c-2 0-2.5-5.5-6.5-5.5" /><path d="M12 12c-2 0-2.5 5.5-6.5 5.5" /></svg>',
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M12 12c2 0 2.5-5.5 6.5-5.5" /><path d="M12 12c2 0 2.5 5.5 6.5 5.5" /><path d="M12 12c-2 0-2.5-5.5-6.5-5.5" /><path d="M12 12c-2 0-2.5 5.5-6.5 5.5" /></svg>',
 };
 
 const IMPORT_CONFIG: Record<ImportFormat, { accept: string; filters: FileFilter[] }> = {

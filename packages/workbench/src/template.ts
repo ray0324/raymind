@@ -134,7 +134,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
             aria-label="脑图模式"
             aria-pressed="true"
           >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="2.75" y="9.25" width="6.25" height="5.5" rx="1.6" />
               <rect x="15" y="4" width="6.25" height="4.75" rx="1.5" />
               <rect x="15" y="15.25" width="6.25" height="4.75" rx="1.5" />
@@ -151,7 +151,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
             aria-label="大纲模式"
             aria-pressed="false"
           >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="5" cy="6.5" r="1.45" fill="currentColor" stroke="none" />
               <path d="M9.5 6.5H20" />
               <circle cx="8.75" cy="12" r="1.3" fill="currentColor" stroke="none" />
@@ -162,7 +162,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
           </button>
         </div>
 
-        <!-- Document Title & Save Status (no app logo or app name clutter) -->
+        <!-- Inline Document Title & Save Status (VS Code compact 32px titlebar) -->
         <div class="dropdown doc-title-dropdown">
           <button
             class="doc-title-btn"
@@ -172,12 +172,11 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
             aria-haspopup="true"
             aria-expanded="false"
           >
-            <span class="doc-title-row">
-              <span class="doc-title-text" id="doc-title">中心主题</span>
-              <svg class="doc-title-chevron" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m4.5 6.25 3.5 3.5 3.5-3.5" />
-              </svg>
-            </span>
+            <span class="doc-title-text" id="doc-title">中心主题</span>
+            <svg class="doc-title-chevron" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m4.5 6.25 3.5 3.5 3.5-3.5" />
+            </svg>
+            <span class="doc-status-sep" aria-hidden="true"></span>
             <span class="doc-status-text" id="save-status">已自动保存</span>
           </button>
           <div class="dropdown-menu align-left" id="doc-menu">
@@ -207,13 +206,13 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
         <!-- Group 1: Edit History -->
         <div class="tb-pill" role="group" aria-label="历史记录">
           <button class="tb-icon-btn" id="btn-undo" type="button" title="撤销 (${modKey}Z)" aria-label="撤销">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M9 14L4 9l5-5" />
               <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
             </svg>
           </button>
           <button class="tb-icon-btn" id="btn-redo" type="button" title="重做 (${modKey}⇧Z)" aria-label="重做">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M15 14l5-5-5-5" />
               <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
             </svg>
@@ -223,7 +222,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
         <!-- Group 2: Zoom & Canvas Navigation -->
         <div class="tb-pill" role="group" aria-label="缩放与导航">
           <button class="tb-icon-btn" id="btn-zoom-out" type="button" title="缩小 (${modKey}-)" aria-label="缩小">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="10.5" cy="10.5" r="6.75" />
               <path d="m20 20-4.35-4.35" />
               <path d="M7.75 10.5h5.5" />
@@ -239,7 +238,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
             <span class="zoom-label" id="zoom-label">100%</span>
           </button>
           <button class="tb-icon-btn" id="btn-zoom-in" type="button" title="放大 (${modKey}+)" aria-label="放大">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="10.5" cy="10.5" r="6.75" />
               <path d="m20 20-4.35-4.35" />
               <path d="M7.75 10.5h5.5" />
@@ -254,7 +253,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
             title="一键居中适应画布 (${modKey}0)"
             aria-label="一键居中适应画布"
           >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 9V6a2 2 0 0 1 2-2h3" />
               <path d="M15 4h3a2 2 0 0 1 2 2v3" />
               <path d="M20 15v3a2 2 0 0 1-2 2h-3" />
@@ -270,7 +269,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
             aria-pressed="false"
             title="平移模式 (H) · 选中后仅可平移画布，按 Space 切回选择模式"
           >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
               <path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2" />
               <path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2" />
               <path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8" />
@@ -292,7 +291,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
               aria-expanded="false"
             >
               <span class="structure-trigger-icon" id="structure-trigger-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M5 12h14" />
                   <path d="M12 12c2 0 2.5-5.5 6.5-5.5" />
                   <path d="M12 12c2 0 2.5 5.5 6.5 5.5" />
@@ -421,7 +420,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
               aria-haspopup="true"
               aria-expanded="false"
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 3a9 9 0 1 0 0 18h1.2a2.2 2.2 0 0 0 1.6-3.7 2.2 2.2 0 0 1 1.6-3.7H18a3 3 0 0 0 3-3A7.6 7.6 0 0 0 12 3Z" />
                 <circle cx="8" cy="10.5" r="1.1" fill="currentColor" stroke="none" />
                 <circle cx="11.5" cy="7.5" r="1.1" fill="currentColor" stroke="none" />
@@ -519,7 +518,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
             aria-label="显示/隐藏网格点"
             aria-pressed="true"
           >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+            <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <path d="M4 7H20" />
               <path d="M4 12H20" />
               <path d="M4 17H20" />
@@ -537,7 +536,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
             aria-label="显示/隐藏导航地图"
             aria-pressed="true"
           >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
               <line x1="9" y1="3" x2="9" y2="18" />
               <line x1="15" y1="6" x2="15" y2="21" />
@@ -553,7 +552,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
             aria-pressed="false"
           >
             <span class="color-mode-icon" id="color-mode-icon">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.7 6.7 0 0 0 9.8 9.8Z" />
               </svg>
             </span>
@@ -572,7 +571,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
               aria-haspopup="true"
               aria-expanded="false"
             >
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 3v12" />
                 <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
                 <path d="M4 16v2.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V16" />
@@ -596,7 +595,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
               aria-haspopup="true"
               aria-expanded="false"
             >
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 15V3" />
                 <path d="m7.5 7.5 4.5-4.5 4.5 4.5" />
                 <path d="M4 13.5v5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5v-5" />
@@ -622,7 +621,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
               aria-haspopup="true"
               aria-expanded="false"
             >
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="9.25" />
                 <path d="M12 16v-4.5" />
                 <circle cx="12" cy="8" r="0.85" fill="currentColor" stroke="none" />
@@ -666,7 +665,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
             title="快捷键指南"
             aria-label="快捷键指南"
           >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="9.25" />
               <path d="M9.6 9.3a2.6 2.6 0 0 1 5.05.9c0 1.7-2.65 2.2-2.65 3.3" />
               <circle cx="12" cy="16.8" r="0.85" fill="currentColor" stroke="none" />

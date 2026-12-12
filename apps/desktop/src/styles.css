@@ -1,12 +1,12 @@
 @import '@raymind/workbench/styles.css';
 
-/* Invisible fallback drag strip for frameless macOS overlay titlebar (54px frosted glass bar) */
+/* Invisible fallback drag strip for frameless macOS overlay titlebar (32px VS Code-style frosted bar) */
 .desktop-titlebar-drag {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  height: 54px;
+  height: 32px;
   z-index: 38;
   cursor: default;
   pointer-events: none;
