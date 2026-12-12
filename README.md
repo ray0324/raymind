@@ -35,4 +35,24 @@ pnpm test          # 运行单元测试与万级节点性能压测
 pnpm typecheck     # 全量 TypeScript 项目引用检查（含 Web 与 Desktop）
 pnpm build:web     # 构建共享核心包与 Web 生产包
 pnpm build:desktop # 打包 Tauri v2 原生桌面安装包 (.dmg / .app / .msi)
+pnpm version:sync 0.2.0 # 一键同步根包、Web、Desktop、tauri.conf.json 与 Cargo.toml 版本号
 ```
+
+## 自动发布 GitHub Release
+
+仓库内置两套 GitHub Actions 工作流：
+
+- **持续集成**（`.github/workflows/ci.yml`）：推送或提交 PR 至 `main` / `master` 时自动执行全量类型检查、Vitest 单测、双端构建、Web 零 Tauri 泄漏校验及 Rust `cargo check` / `cargo test`。
+- **桌面端自动发版**（`.github/workflows/release.yml`）：自动并行构建 **macOS (Apple Silicon + Intel)**、**Windows (x64 NSIS / MSI)** 与 **Linux (AppImage / DEB / RPM)** 安装包，生成 `SHA256SUMS.txt` 并发布到 GitHub Releases。
+
+### 发版步骤
+
+```bash
+pnpm version:sync 0.2.0
+git add package.json apps/web/package.json apps/desktop/package.json apps/desktop/src-tauri/tauri.conf.json apps/desktop/src-tauri/Cargo.toml
+git commit -m "chore(release): v0.2.0"
+git tag v0.2.0
+git push origin main --tags
+```
+
+也可直接在 GitHub 仓库的 **Actions → Release Desktop → Run workflow** 手动触发（支持勾选 `draft` 先创建草稿预览）。若后续申请了 Apple 开发者证书，只需在仓库 **Settings → Secrets and variables → Actions** 中配置 `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`（及可选公证凭据 `APPLE_ID` / `APPLE_PASSWORD` / `APPLE_TEAM_ID`），流水线会自动启用正式签名与公证，无需修改工作流文件。

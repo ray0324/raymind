@@ -16,7 +16,8 @@
     "build:web": "pnpm --filter @raymind/web... build",
     "build:desktop": "pnpm --filter @raymind/desktop build",
     "typecheck": "tsc -b packages/theme packages/core packages/store packages/platform packages/workbench apps/web apps/desktop",
-    "test": "vitest run"
+    "test": "vitest run",
+    "version:sync": "node scripts/sync-version.mjs"
   },
   "devDependencies": {
     "@types/rbush": "^4.0.0",

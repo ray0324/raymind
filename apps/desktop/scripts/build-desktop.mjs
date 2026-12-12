@@ -20,16 +20,62 @@ const tauriConf = JSON.parse(readFileSync(join(tauriDir, 'tauri.conf.json'), 'ut
 const productName = tauriConf.productName || 'RayMind';
 const version = tauriConf.version || '0.1.0';
 const bundleIdentifier = tauriConf.identifier || 'com.raymind.app';
-const skipTauriBuild = process.argv.includes('--dmg-only');
 
-function ensureMacAppSignature(appPath) {
+const argv = process.argv.slice(2);
+const skipTauriBuild = argv.includes('--dmg-only');
+
+function parseTargetTriple(args) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--target' && args[i + 1]) {
+      return args[i + 1];
+    }
+    if (arg.startsWith('--target=')) {
+      return arg.slice('--target='.length);
+    }
+  }
+  return null;
+}
+
+function resolveMacArchLabel(triple) {
+  if (triple === 'aarch64-apple-darwin') return 'aarch64';
+  if (triple === 'x86_64-apple-darwin') return 'x64';
+  if (triple === 'universal-apple-darwin') return 'universal';
+  return process.arch === 'arm64' ? 'aarch64' : 'x64';
+}
+
+const targetTriple = parseTargetTriple(argv);
+
+function buildCleanEnv() {
+  const env = { ...process.env };
+  // GitHub Actions exposes unset secrets as empty strings; strip empty Apple signing/notarization
+  // variables so Tauri CLI treats them as unset instead of attempting empty-credential signing.
+  for (const key of [
+    'APPLE_CERTIFICATE',
+    'APPLE_CERTIFICATE_PASSWORD',
+    'APPLE_SIGNING_IDENTITY',
+    'APPLE_ID',
+    'APPLE_PASSWORD',
+    'APPLE_TEAM_ID',
+    'APPLE_API_ISSUER',
+    'APPLE_API_KEY',
+    'APPLE_API_KEY_PATH',
+  ]) {
+    if (!env[key]?.trim()) {
+      delete env[key];
+    }
+  }
+  return env;
+}
+
+function ensureMacAppSignature(appPath, env) {
   // Strip any Finder / resource-fork extended attributes before signing or packing
   execFileSync('xattr', ['-cr', appPath], { stdio: 'inherit' });
 
   // When no Apple Developer certificate is configured, replace Cargo's partial linker-only
   // ad-hoc signature ("Info.plist=not bound", "Sealed Resources=none") with a complete
   // bundle-level ad-hoc seal so codesign --verify passes cleanly.
-  if (!process.env.APPLE_SIGNING_IDENTITY) {
+  if (!env.APPLE_SIGNING_IDENTITY) {
     execFileSync(
       'codesign',
       ['--force', '--deep', '--sign', '-', '--identifier', bundleIdentifier, appPath],
@@ -40,17 +86,27 @@ function ensureMacAppSignature(appPath) {
   execFileSync('codesign', ['--verify', '--deep', '--strict', appPath], { stdio: 'inherit' });
 }
 
-function runTauriBuild(extraArgs = []) {
-  const tauriBin = join(desktopDir, 'node_modules', '.bin', process.platform === 'win32' ? 'tauri.cmd' : 'tauri');
+function runTauriBuild(extraArgs = [], env = buildCleanEnv()) {
+  const isWin = process.platform === 'win32';
+  const tauriBin = join(desktopDir, 'node_modules', '.bin', isWin ? 'tauri.cmd' : 'tauri');
   const cmd = existsSync(tauriBin) ? tauriBin : 'tauri';
-  execFileSync(cmd, ['build', ...extraArgs], {
+  const fullArgs = ['build', ...extraArgs];
+  if (targetTriple) {
+    fullArgs.push('--target', targetTriple);
+  }
+  // Node.js >= 20.12 requires `shell: true` to invoke `.cmd` wrappers on Windows (CVE-2024-27980).
+  execFileSync(cmd, fullArgs, {
     cwd: desktopDir,
     stdio: 'inherit',
+    shell: isWin,
+    env,
   });
 }
 
-function packMacDmgOffline() {
-  const bundleRoot = join(tauriDir, 'target', 'release', 'bundle');
+function packMacDmgOffline(env = buildCleanEnv()) {
+  const bundleRoot = targetTriple
+    ? join(tauriDir, 'target', targetTriple, 'release', 'bundle')
+    : join(tauriDir, 'target', 'release', 'bundle');
   const macosDir = join(bundleRoot, 'macos');
   const dmgDir = join(bundleRoot, 'dmg');
   const appPath = join(macosDir, `${productName}.app`);
@@ -59,7 +115,7 @@ function packMacDmgOffline() {
     throw new Error(`Built app bundle not found at: ${appPath}`);
   }
 
-  ensureMacAppSignature(appPath);
+  ensureMacAppSignature(appPath, env);
 
   // Clean up any stray temp rw.*.dmg from previous failed bundle_dmg.sh runs
   for (const name of readdirSync(macosDir)) {
@@ -69,7 +125,7 @@ function packMacDmgOffline() {
   }
 
   mkdirSync(dmgDir, { recursive: true });
-  const archLabel = process.arch === 'arm64' ? 'aarch64' : process.arch;
+  const archLabel = resolveMacArchLabel(targetTriple);
   const dmgFilename = `${productName}_${version}_${archLabel}.dmg`;
   const outDmgPath = join(dmgDir, dmgFilename);
   const stagingDir = join(dmgDir, '_staging');
