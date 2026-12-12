@@ -250,7 +250,7 @@ export class NodePopoverController {
     const panelH = this.activePanel ? this.panelEl.offsetHeight + 8 : 0;
 
     const gap = 12;
-    const topSafeMargin = 62; // Stay clear of floating top toolbar
+    const topSafeMargin = Math.max(66, containerRect.top + 66); // Stay cleanly below 54px fixed glass topbar
     const bottomSafeMargin = 16;
 
     // Prefer above node; flip below if near top toolbar

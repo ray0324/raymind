@@ -55,6 +55,8 @@ export interface WorkbenchHandle {
   setEdgeProfile(profile: EdgeProfile): void;
   setShowGrid(visible: boolean): void;
   toggleGrid(): boolean;
+  setShowMinimap(visible: boolean): void;
+  toggleMinimap(): boolean;
   setViewMode(mode: WorkspaceViewMode): void;
   getViewMode(): WorkspaceViewMode;
   toggleOutline(force?: boolean): void;
@@ -82,6 +84,7 @@ const LAYOUT_MODE_PREF_KEY = 'mindmap-studio-layout-mode';
 const EDGE_STYLE_PREF_KEY = 'mindmap-studio-edge-style';
 const EDGE_PROFILE_PREF_KEY = 'mindmap-studio-edge-profile';
 const SHOW_GRID_PREF_KEY = 'mindmap-studio-show-grid';
+const SHOW_MINIMAP_PREF_KEY = 'mindmap-studio-show-minimap';
 
 function getSessionView(): 'welcome' | 'editor' | null {
   try {
@@ -107,16 +110,16 @@ function setSessionView(view: 'welcome' | 'editor'): void {
 
 const COLOR_MODE_SVGS: Record<ColorMode, string> = {
   light:
-    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.7 6.7 0 0 0 9.8 9.8Z" /></svg>',
+    '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.7 6.7 0 0 0 9.8 9.8Z" /></svg>',
   dark:
-    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2.2" /><path d="M12 19.8V22" /><path d="m4.93 4.93 1.56 1.56" /><path d="m17.51 17.51 1.56 1.56" /><path d="M2 12h2.2" /><path d="M19.8 12H22" /><path d="m6.49 17.51-1.56 1.56" /><path d="m19.07 4.93-1.56 1.56" /></svg>',
+    '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2.2" /><path d="M12 19.8V22" /><path d="m4.93 4.93 1.56 1.56" /><path d="m17.51 17.51 1.56 1.56" /><path d="M2 12h2.2" /><path d="M19.8 12H22" /><path d="m6.49 17.51-1.56 1.56" /><path d="m19.07 4.93-1.56 1.56" /></svg>',
 };
 
 const STRUCTURE_TRIGGER_SVGS: Record<LayoutMode, string> = {
   right:
-    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M8 12c3 0 4-6 10-6" /><path d="M8 12c3 0 4 6 10 6" /></svg>',
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M8 12c3 0 4-6 10-6" /><path d="M8 12c3 0 4 6 10 6" /></svg>',
   mindmap:
-    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M12 12c2 0 2.5-5.5 6.5-5.5" /><path d="M12 12c2 0 2.5 5.5 6.5 5.5" /><path d="M12 12c-2 0-2.5-5.5-6.5-5.5" /><path d="M12 12c-2 0-2.5 5.5-6.5 5.5" /></svg>',
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M12 12c2 0 2.5-5.5 6.5-5.5" /><path d="M12 12c2 0 2.5 5.5 6.5 5.5" /><path d="M12 12c-2 0-2.5-5.5-6.5-5.5" /><path d="M12 12c-2 0-2.5 5.5-6.5 5.5" /></svg>',
 };
 
 const IMPORT_CONFIG: Record<ImportFormat, { accept: string; filters: FileFilter[] }> = {
@@ -248,13 +251,16 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const welcomeResumeCtaTextEl = q<HTMLElement>('#welcome-resume-cta-text');
   const btnWelcomeColorMode = q<HTMLButtonElement>('#btn-welcome-color-mode');
   const welcomeColorModeIcon = q<HTMLElement>('#welcome-color-mode-icon');
-  const btnGoWelcome = q<HTMLButtonElement>('#btn-go-welcome');
+  const topbar = q<HTMLElement>('#topbar');
+  const btnDocMenu = q<HTMLButtonElement>('#btn-doc-menu');
+  const docTitleEl = q<HTMLElement>('#doc-title');
+  const docMenu = q<HTMLElement>('#doc-menu');
   const canvasContainer = q<HTMLElement>('#canvas-container');
+  const minimapDock = q<HTMLElement>('#minimap-dock');
   const minimapCanvas = q<HTMLCanvasElement>('#minimap-canvas');
   const outlinePanel = q<HTMLElement>('#outline-panel');
   const outlineBody = q<HTMLElement>('#outline-body');
   const saveStatusEl = q<HTMLElement>('#save-status');
-  const leftToolDock = q<HTMLElement>('#left-tool-dock');
   const btnModeMindmap = q<HTMLButtonElement>('#btn-mode-mindmap');
   const btnModeOutline = q<HTMLButtonElement>('#btn-mode-outline');
   const btnUndo = q<HTMLButtonElement>('#btn-undo');
@@ -263,6 +269,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const btnThemeMenu = q<HTMLButtonElement>('#btn-theme-menu');
   const themeRailDot = q<HTMLElement>('#theme-rail-dot');
   const btnToggleGrid = q<HTMLButtonElement>('#btn-toggle-grid');
+  const btnToggleMinimap = q<HTMLButtonElement>('#btn-toggle-minimap');
   const btnToggleColorMode = q<HTMLButtonElement>('#btn-toggle-color-mode');
   const colorModeIcon = q<HTMLElement>('#color-mode-icon');
   const structureTriggerIcon = q<HTMLElement>('#structure-trigger-icon');
@@ -285,17 +292,20 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     structurePopover.querySelectorAll<HTMLButtonElement>('button[data-edge-profile]')
   );
   const btnModePan = q<HTMLButtonElement>('#btn-mode-pan');
-  const btnZoomIn = q<HTMLElement>('#btn-zoom-in');
-  const btnZoomOut = q<HTMLElement>('#btn-zoom-out');
-  const btnFitView = q<HTMLElement>('#btn-fit-view');
+  const btnZoomIn = q<HTMLButtonElement>('#btn-zoom-in');
+  const btnZoomOut = q<HTMLButtonElement>('#btn-zoom-out');
+  const btnZoomReset = q<HTMLButtonElement>('#btn-zoom-reset');
+  const btnFitView = q<HTMLButtonElement>('#btn-fit-view');
   const zoomLabel = q<HTMLElement>('#zoom-label');
-  const btnShortcuts = q<HTMLElement>('#btn-shortcuts');
+  const btnShortcuts = q<HTMLButtonElement>('#btn-shortcuts');
   const btnCloseShortcuts = q<HTMLElement>('#btn-close-shortcuts');
   const shortcutsModal = q<HTMLElement>('#shortcuts-modal');
-  const btnImportMenu = q<HTMLElement>('#btn-import-menu');
+  const btnImportMenu = q<HTMLButtonElement>('#btn-import-menu');
   const importMenu = q<HTMLElement>('#import-menu');
-  const btnExportMenu = q<HTMLElement>('#btn-export-menu');
+  const btnExportMenu = q<HTMLButtonElement>('#btn-export-menu');
   const exportMenu = q<HTMLElement>('#export-menu');
+  const btnInfoMenu = q<HTMLButtonElement>('#btn-info-menu');
+  const infoPopover = q<HTMLElement>('#info-popover');
   const hudFps = q<HTMLElement>('#hud-fps');
   const hudTotal = q<HTMLElement>('#hud-total');
   const hudVisible = q<HTMLElement>('#hud-visible');
@@ -363,6 +373,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   const savedEdgeProfile: EdgeProfile =
     host.getPreference(EDGE_PROFILE_PREF_KEY) === 'tapered' ? 'tapered' : 'uniform';
   const savedShowGrid = host.getPreference(SHOW_GRID_PREF_KEY) !== 'false';
+  let showMinimap = host.getPreference(SHOW_MINIMAP_PREF_KEY) !== 'false';
 
   const doc = new MindmapDocument(initialTree);
   const engine = new MindmapEngine({
@@ -413,7 +424,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   syncEdgeProfileUI(engine.getEdgeProfile());
   syncGridButtonUI(engine.getShowGrid());
 
-  const minimap = new MinimapController(minimapCanvas, engine);
+  const minimap = new MinimapController(minimapCanvas, engine, false);
   const outline = new OutlineViewController(outlinePanel, outlineBody, doc, engine);
   const nodePopover = new NodePopoverController(engine, doc);
 
@@ -425,6 +436,20 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   let contextMenuOpen = false;
   let suppressAutoSave = false;
   let hasPendingAutoSave = false;
+
+  const syncMinimapVisibility = () => {
+    const isOutline = viewMode === 'outline';
+    const effectiveVisible = showMinimap && !isOutline && !welcomeVisible;
+    minimapDock.classList.toggle('hidden', !effectiveVisible);
+    minimap.setVisible(effectiveVisible);
+    btnToggleMinimap.classList.toggle('active', showMinimap);
+    btnToggleMinimap.setAttribute('aria-pressed', String(showMinimap));
+    btnToggleMinimap.title = isOutline
+      ? '导航地图（仅脑图模式可用）'
+      : showMinimap
+        ? '隐藏导航地图'
+        : '显示导航地图';
+  };
   let savedDraftMeta: { title: string; nodeCount: number; updatedAt: number } | null = saved
     ? {
         title:
@@ -473,7 +498,9 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
 
   const syncWindowTitle = (isDirtyFlag = dirty) => {
     dirty = isDirtyFlag;
-    host.setWindowTitle(welcomeVisible ? 'Mindmap Studio' : getDisplayTitle(), welcomeVisible ? false : dirty);
+    const title = getDisplayTitle();
+    docTitleEl.textContent = title;
+    host.setWindowTitle(welcomeVisible ? 'Mindmap Studio' : title, welcomeVisible ? false : dirty);
   };
 
   const syncWelcomeResumeCard = () => {
@@ -506,11 +533,12 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   // Persist changes via PlatformHost (skip per-keystroke debounce only on colossal > 20,000 trees)
   const unsubscribeDoc = doc.subscribe(() => {
     syncHistoryButtons();
+    docTitleEl.textContent = getDisplayTitle();
     if (suppressAutoSave) return;
     const count = Object.keys(doc.getTree().nodes).length;
     if (count <= 20_000) {
       hasPendingAutoSave = true;
-      saveStatusEl.textContent = currentFilePath ? '未保存' : '保存中...';
+      saveStatusEl.textContent = currentFilePath ? '已编辑' : '保存中...';
       syncWindowTitle(true);
       const rootText = doc.getNode(doc.getTree().rootId)?.text?.trim() || '未命名导图';
       host.scheduleAutoSave(docStorageKey, rootText, () => doc.getTree(), 450, () => {
@@ -524,15 +552,15 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
           saveStatusEl.textContent = '已自动保存';
           syncWindowTitle(false);
         } else {
-          saveStatusEl.textContent = '草稿已缓存 (⌘S 保存文件)';
+          saveStatusEl.textContent = '已编辑 · ⌘S 保存';
         }
       });
     } else {
-      saveStatusEl.textContent = '大型导图（请手动保存）';
+      saveStatusEl.textContent = '大型导图 · 请手动保存';
     }
   });
 
-  // Live telemetry & zoom label (strictly diffed to avoid redundant DOM text writes during panning)
+  // Live telemetry & zoom label (strictly diffed; telemetry DOM only flushes while Info popover is open)
   let lastZoomText = '';
   engine.on('viewportChange', ({ zoom }) => {
     const nextZoomText = `${Math.round(zoom * 100)}%`;
@@ -542,13 +570,23 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     }
   });
 
+  let latestMetrics = {
+    fps: 60,
+    totalNodes: Object.keys(doc.getTree().nodes).length,
+    visibleNodes: 0,
+    drawCalls: 0,
+    lastRenderMs: 0,
+    lastLayoutMs: 0,
+  };
   let lastHudFps = '';
   let lastHudTotal = '';
   let lastHudVisible = '';
   let lastHudDraws = '';
   let lastHudRenderMs = '';
   let lastHudLayoutMs = '';
-  engine.on('metrics', (m) => {
+
+  const flushMetricsToPopover = () => {
+    const m = latestMetrics;
     const fpsText = String(m.fps);
     if (fpsText !== lastHudFps) {
       lastHudFps = fpsText;
@@ -578,6 +616,13 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     if (layoutText !== lastHudLayoutMs) {
       lastHudLayoutMs = layoutText;
       hudLayoutMs.textContent = layoutText;
+    }
+  };
+
+  engine.on('metrics', (m) => {
+    latestMetrics = m;
+    if (infoPopover.classList.contains('open')) {
+      flushMetricsToPopover();
     }
   });
 
@@ -643,7 +688,37 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     return next;
   };
 
-  // Dropdown & left-rail popover menus
+  const setShowMinimap = (visible: boolean) => {
+    showMinimap = visible;
+    host.setPreference(SHOW_MINIMAP_PREF_KEY, String(visible));
+    syncMinimapVisibility();
+  };
+
+  const toggleMinimap = (): boolean => {
+    const next = !showMinimap;
+    setShowMinimap(next);
+    return next;
+  };
+
+  // Topbar dropdown & popover menus
+  const setDocMenuOpen = (open: boolean) => {
+    docMenu.classList.toggle('open', open);
+    btnDocMenu.classList.toggle('open', open);
+    btnDocMenu.setAttribute('aria-expanded', String(open));
+  };
+
+  const setImportMenuOpen = (open: boolean) => {
+    importMenu.classList.toggle('open', open);
+    btnImportMenu.classList.toggle('active', open);
+    btnImportMenu.setAttribute('aria-expanded', String(open));
+  };
+
+  const setExportMenuOpen = (open: boolean) => {
+    exportMenu.classList.toggle('open', open);
+    btnExportMenu.classList.toggle('active', open);
+    btnExportMenu.setAttribute('aria-expanded', String(open));
+  };
+
   const setStructurePopoverOpen = (open: boolean) => {
     structurePopover.classList.toggle('open', open);
     btnStructureMenu.classList.toggle('active', open);
@@ -656,11 +731,22 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     btnThemeMenu.setAttribute('aria-expanded', String(open));
   };
 
+  const setInfoPopoverOpen = (open: boolean) => {
+    infoPopover.classList.toggle('open', open);
+    btnInfoMenu.classList.toggle('active', open);
+    btnInfoMenu.setAttribute('aria-expanded', String(open));
+    if (open) {
+      flushMetricsToPopover();
+    }
+  };
+
   const closeMenus = () => {
-    importMenu.classList.remove('open');
-    exportMenu.classList.remove('open');
+    setDocMenuOpen(false);
+    setImportMenuOpen(false);
+    setExportMenuOpen(false);
     setStructurePopoverOpen(false);
     setThemePopoverOpen(false);
+    setInfoPopoverOpen(false);
   };
 
   const syncViewModeUI = (mode: WorkspaceViewMode) => {
@@ -671,7 +757,12 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     btnModeOutline.setAttribute('aria-pressed', String(isOutline));
     container.classList.toggle('outline-mode', isOutline);
 
-    // Canvas-only tools stay aligned in the rail but disable cleanly in Outline mode
+    // Canvas-only tools stay in place for stable topbar geometry and disable cleanly in Outline mode
+    btnZoomOut.disabled = isOutline;
+    btnZoomReset.disabled = isOutline;
+    btnZoomIn.disabled = isOutline;
+    btnFitView.disabled = isOutline;
+    btnModePan.disabled = isOutline;
     btnStructureMenu.disabled = isOutline;
     btnStructureMenu.title = isOutline ? '结构与分支线（仅脑图模式可用）' : '结构与分支线';
     btnToggleGrid.disabled = isOutline;
@@ -680,6 +771,8 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
       : engine.getShowGrid()
         ? '隐藏网格点'
         : '显示网格点';
+    btnToggleMinimap.disabled = isOutline;
+    syncMinimapVisibility();
   };
   syncViewModeUI(viewMode);
 
@@ -1021,6 +1114,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   };
   syncPanModeButton(engine.getDragMode());
   btnModePan.addEventListener('click', () => {
+    if (viewMode === 'outline') return;
     const next: CanvasDragMode = engine.getDragMode() === 'pan' ? 'select' : 'pan';
     engine.setDragMode(next);
     btnModePan.blur();
@@ -1029,9 +1123,34 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   engine.on('dragModeChange', ({ mode }) => syncPanModeButton(mode));
 
   // Zoom controls
-  btnZoomIn.addEventListener('click', () => engine.setZoom(engine.camera.zoom * 1.2, true));
-  btnZoomOut.addEventListener('click', () => engine.setZoom(engine.camera.zoom / 1.2, true));
-  btnFitView.addEventListener('click', () => engine.fitView(true));
+  btnZoomIn.addEventListener('click', () => {
+    if (viewMode === 'outline') return;
+    engine.setZoom(engine.camera.zoom * 1.2, true);
+    btnZoomIn.blur();
+  });
+  btnZoomOut.addEventListener('click', () => {
+    if (viewMode === 'outline') return;
+    engine.setZoom(engine.camera.zoom / 1.2, true);
+    btnZoomOut.blur();
+  });
+  btnZoomReset.addEventListener('click', () => {
+    if (viewMode === 'outline') return;
+    engine.setZoom(1, true);
+    btnZoomReset.blur();
+    engine.container.focus({ preventScroll: true });
+  });
+  btnFitView.addEventListener('click', () => {
+    if (viewMode === 'outline') return;
+    engine.fitView(true);
+    btnFitView.blur();
+  });
+
+  btnToggleMinimap.addEventListener('click', () => {
+    if (viewMode === 'outline') return;
+    toggleMinimap();
+    btnToggleMinimap.blur();
+    engine.container.focus({ preventScroll: true });
+  });
 
   const showWelcome = () => {
     flushPendingEdits();
@@ -1044,6 +1163,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     container.classList.add('welcome-active');
     engine.setInputSuspended(true);
     nodePopover.setSuppressed(true);
+    syncMinimapVisibility();
     syncWindowTitle(dirty);
   };
 
@@ -1059,6 +1179,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     const isMindmap = viewMode === 'mindmap';
     engine.setInputSuspended(!isMindmap);
     nodePopover.setSuppressed(!isMindmap || contextMenuOpen);
+    syncMinimapVisibility();
     syncWindowTitle(dirty);
 
     const expandResult = host.setWindowMode?.('editor');
@@ -1092,6 +1213,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     container.classList.remove('welcome-active');
     engine.setInputSuspended(false);
     nodePopover.setSuppressed(false);
+    syncMinimapVisibility();
     syncWindowTitle(false);
     const expandResult = host.setWindowMode?.('editor');
     if (expandResult && typeof (expandResult as Promise<void>).then === 'function') {
@@ -1107,6 +1229,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     container.classList.add('welcome-active');
     engine.setInputSuspended(true);
     nodePopover.setSuppressed(true);
+    syncMinimapVisibility();
     syncWelcomeResumeCard();
     syncWindowTitle(false);
     void host.setWindowMode?.('welcome');
@@ -1146,11 +1269,31 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     btnWelcomeColorMode.blur();
   });
 
-  btnGoWelcome.addEventListener('click', (e) => {
+  btnDocMenu.addEventListener('click', (e) => {
     e.stopPropagation();
-    btnGoWelcome.blur();
-    showWelcome();
+    const open = !docMenu.classList.contains('open');
+    closeMenus();
+    if (open) setDocMenuOpen(true);
+    btnDocMenu.blur();
   });
+
+  docMenu.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-doc-action]');
+    if (!btn) return;
+    const action = btn.dataset.docAction;
+    closeMenus();
+    if (action === 'new') {
+      newDocument();
+    } else if (action === 'open') {
+      void openAnyDocument();
+    } else if (action === 'save') {
+      void saveCurrentFile();
+    } else if (action === 'welcome') {
+      showWelcome();
+    }
+  });
+  docMenu.addEventListener('pointerdown', (e) => e.stopPropagation());
 
   btnThemeMenu.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1202,38 +1345,38 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
 
   structurePopover.addEventListener('click', (e) => e.stopPropagation());
   structurePopover.addEventListener('pointerdown', (e) => e.stopPropagation());
-  leftToolDock.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+  btnInfoMenu.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = !infoPopover.classList.contains('open');
+    closeMenus();
+    if (open) setInfoPopoverOpen(true);
+    btnInfoMenu.blur();
+  });
+  infoPopover.addEventListener('click', (e) => e.stopPropagation());
+  infoPopover.addEventListener('pointerdown', (e) => e.stopPropagation());
 
   btnImportMenu.addEventListener('click', (e) => {
     e.stopPropagation();
     const open = !importMenu.classList.contains('open');
     closeMenus();
-    if (open) importMenu.classList.add('open');
+    if (open) setImportMenuOpen(true);
+    btnImportMenu.blur();
   });
 
   btnExportMenu.addEventListener('click', (e) => {
     e.stopPropagation();
     const open = !exportMenu.classList.contains('open');
     closeMenus();
-    if (open) exportMenu.classList.add('open');
+    if (open) setExportMenuOpen(true);
+    btnExportMenu.blur();
   });
 
   const handleWindowClick = () => closeMenus();
   const handleWindowPointerDown = (e: PointerEvent) => {
     const target = e.target as Node;
-    if (
-      (structurePopover.classList.contains('open') || themePopover.classList.contains('open')) &&
-      !leftToolDock.contains(target)
-    ) {
-      setStructurePopoverOpen(false);
-      setThemePopoverOpen(false);
-    }
-    if (
-      (importMenu.classList.contains('open') || exportMenu.classList.contains('open')) &&
-      !(e.target as HTMLElement | null)?.closest('.dropdown')
-    ) {
-      importMenu.classList.remove('open');
-      exportMenu.classList.remove('open');
+    if (!topbar.contains(target)) {
+      closeMenus();
     }
   };
   const handleWindowKeyDown = (e: KeyboardEvent) => {
@@ -1349,7 +1492,12 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   container.addEventListener('drop', handleDrop);
 
   // Shortcuts modal
-  btnShortcuts.addEventListener('click', () => shortcutsModal.classList.remove('hidden'));
+  btnShortcuts.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeMenus();
+    shortcutsModal.classList.remove('hidden');
+    btnShortcuts.blur();
+  });
   btnCloseShortcuts.addEventListener('click', () => shortcutsModal.classList.add('hidden'));
   shortcutsModal.addEventListener('click', (e) => {
     if (e.target === shortcutsModal) shortcutsModal.classList.add('hidden');
@@ -1374,6 +1522,8 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     setEdgeProfile,
     setShowGrid,
     toggleGrid,
+    setShowMinimap,
+    toggleMinimap,
     setViewMode,
     getViewMode: () => viewMode,
     toggleOutline,

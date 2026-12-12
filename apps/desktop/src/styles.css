@@ -1,43 +1,33 @@
 @import '@mindmap/workbench/styles.css';
 
-/* Frameless macOS Overlay titlebar drag strip with smooth top-to-bottom canvas fade */
+/* Invisible fallback drag strip for frameless macOS overlay titlebar (54px frosted glass bar) */
 .desktop-titlebar-drag {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  height: 60px;
+  height: 54px;
   z-index: 38;
   cursor: default;
-  -webkit-app-region: drag;
-  background: linear-gradient(
-    to bottom,
-    rgba(var(--bg-canvas-rgb, 245, 246, 247), 1) 0%,
-    rgba(var(--bg-canvas-rgb, 245, 246, 247), 0.96) 22%,
-    rgba(var(--bg-canvas-rgb, 245, 246, 247), 0.84) 42%,
-    rgba(var(--bg-canvas-rgb, 245, 246, 247), 0.58) 62%,
-    rgba(var(--bg-canvas-rgb, 245, 246, 247), 0.28) 80%,
-    rgba(var(--bg-canvas-rgb, 245, 246, 247), 0.08) 92%,
-    rgba(var(--bg-canvas-rgb, 245, 246, 247), 0) 100%
-  );
+  pointer-events: none;
 }
 
-.welcome-topbar[data-tauri-drag-region] {
+.welcome-topbar[data-tauri-drag-region],
+.topbar[data-tauri-drag-region],
+.topbar-left[data-tauri-drag-region],
+.topbar-spacer[data-tauri-drag-region],
+.topbar-tools[data-tauri-drag-region] {
   -webkit-app-region: drag;
 }
 
 .welcome-topbar button,
-.toolbar button {
+.topbar button,
+.topbar .view-mode-switch,
+.topbar .tb-pill,
+.topbar .doc-title-dropdown,
+.topbar .dropdown-menu,
+.topbar .structure-popover,
+.topbar .theme-popover,
+.topbar .info-popover {
   -webkit-app-region: no-drag;
-}
-
-/* Keep floating toolbar clear of macOS traffic light buttons on narrow windows */
-.toolbar {
-  top: 10px;
-  max-width: calc(100vw - 168px);
-}
-
-/* Keep full-page outliner document sheet comfortably clear of the 60px titlebar gradient */
-.outline-stage {
-  padding-top: 84px;
 }

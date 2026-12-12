@@ -20,13 +20,16 @@ export class MinimapController {
   private cachedBounds: BBox = { minX: -200, minY: -120, maxX: 200, maxY: 120 };
   private dragging = false;
   private lastViewportKey = '';
+  private visible = true;
+  private layoutDirty = false;
 
-  constructor(canvas: HTMLCanvasElement, engine: MindmapEngine) {
+  constructor(canvas: HTMLCanvasElement, engine: MindmapEngine, initialVisible = true) {
     this.canvas = canvas;
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('Failed to get minimap 2D context');
     this.ctx = ctx;
     this.engine = engine;
+    this.visible = initialVisible;
 
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.round(this.cssW * this.dpr);
@@ -42,20 +45,50 @@ export class MinimapController {
     this.cacheCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
     this.engine.on('layoutChange', () => {
+      if (!this.visible) {
+        this.layoutDirty = true;
+        return;
+      }
       this.rebuildNodesCache();
       this.renderViewportOnly();
     });
     this.engine.on('themeChange', () => {
+      if (!this.visible) {
+        this.layoutDirty = true;
+        return;
+      }
       this.rebuildNodesCache();
       this.renderViewportOnly();
     });
-    this.engine.on('viewportChange', () => this.renderViewportOnly());
+    this.engine.on('viewportChange', () => {
+      if (!this.visible) return;
+      this.renderViewportOnly();
+    });
 
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
     window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
 
-    this.rebuildNodesCache();
+    if (this.visible) {
+      this.rebuildNodesCache();
+      this.renderViewportOnly();
+    } else {
+      this.layoutDirty = true;
+    }
+  }
+
+  public setVisible(visible: boolean): void {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    if (!visible) {
+      this.dragging = false;
+      return;
+    }
+    if (this.layoutDirty) {
+      this.rebuildNodesCache();
+      this.layoutDirty = false;
+    }
+    this.lastViewportKey = '';
     this.renderViewportOnly();
   }
 
