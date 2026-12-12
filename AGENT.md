@@ -1,4 +1,4 @@
-# AGENT.md — Mindmap Studio 开发指导手册
+# AGENT.md — RayMind 开发指导手册
 
 本文件面向在本仓库协作的 AI 编程助手，明确项目架构边界、核心设计不变量、常用命令与改动验收标准。修改代码前请先通读本指南。
 
@@ -6,7 +6,7 @@
 
 ## 1. 项目定位与技术栈
 
-**Mindmap Studio** 是一个支持万级节点 60fps 交互的纯 TypeScript 无限画布思维导图 Monorepo，同时交付 **纯 Web 应用** 与 **Tauri v2 原生桌面客户端**。
+**RayMind** 是一个支持万级节点 60fps 交互的纯 TypeScript 无限画布思维导图 Monorepo，同时交付 **纯 Web 应用** 与 **Tauri v2 原生桌面客户端**。
 
 - **语言与UI范式**：严格 **纯 TypeScript + 原生 DOM/CSS**。**禁止引入 React、Vue、Angular、Tailwind 等前端框架**。
 - **包管理与构建工具链**：`pnpm 12`（`pnpm@12.26.0`）+ `TypeScript 7`（Project References `tsc -b`）+ `Vite 8` + `Vitest 5` + `Tauri v2`（Rust）。
@@ -19,19 +19,19 @@
 依赖方向必须保持严格单向 DAG，**严禁反向引用或跨层偷渡宿主 API**：
 
 ```text
-@mindmap/theme (零运行时依赖)
+@raymind/theme (零运行时依赖)
    │
    ▼
-@mindmap/core (仅依赖 theme + rbush)
+@raymind/core (仅依赖 theme + rbush)
    │
    ▼
-@mindmap/store (依赖 core + theme + fflate)
+@raymind/store (依赖 core + theme + fflate)
    │
    ▼
-@mindmap/platform (依赖 core + store，严禁引入 @tauri-apps/*)
+@raymind/platform (依赖 core + store，严禁引入 @tauri-apps/*)
    │
    ▼
-@mindmap/workbench (共享 UI：依赖 theme + core + store + platform，严禁直调浏览器下载或 Tauri API)
+@raymind/workbench (共享 UI：依赖 theme + core + store + platform，严禁直调浏览器下载或 Tauri API)
    ├──▶ apps/web     (纯 Web 入口，严禁引入 @tauri-apps/*)
    └──▶ apps/desktop (Tauri v2 壳层，唯一允许使用 @tauri-apps/* 与 Rust IPC 的位置)
 ```
@@ -40,13 +40,13 @@
 
 | 路径 | 包名 | 职责 |
 | --- | --- | --- |
-| `packages/theme` | `@mindmap/theme` | 4 套视觉主题 Design Token、分支色板、节点样式与填充色解析工具 |
-| `packages/core` | `@mindmap/core` | `Camera`、`TextMeasurer`、`LayoutEngine`（含增量重排）、`SpatialIndex`（`rbush`）、`ThreeLayerRenderer`、`EditorOverlay`、`Animator`、`MindmapEngine` |
-| `packages/store` | `@mindmap/store` | `MindmapDocument`（实现 `MindmapDocumentAdapter`）、Undo/Redo、`MindmapStorage`（IndexedDB）、版本化 JSON 信封及 SVG / Markdown / `.xmind` / FreeMind `.mm` 转换器 |
-| `packages/platform` | `@mindmap/platform` | `PlatformHost` / `PlatformCapabilities` 跨端接口 + 浏览器默认实现 `createWebPlatformHost()` |
-| `packages/workbench` | `@mindmap/workbench` | 双端共享工作台 UI（`mountWorkbench`、简约欢迎页、工具栏、右键菜单、节点悬浮气泡、大纲抽屉、小地图） |
-| `apps/web` | `@mindmap/web` | Web 端独立入口（端口 `5173`），仅注入 `createWebPlatformHost()` |
-| `apps/desktop` | `@mindmap/desktop` | Tauri v2 桌面端壳层（Vite 端口 `5174` + `src-tauri/` Rust 后端 + 离线 DMG 打包脚本） |
+| `packages/theme` | `@raymind/theme` | 4 套视觉主题 Design Token、分支色板、节点样式与填充色解析工具 |
+| `packages/core` | `@raymind/core` | `Camera`、`TextMeasurer`、`LayoutEngine`（含增量重排）、`SpatialIndex`（`rbush`）、`ThreeLayerRenderer`、`EditorOverlay`、`Animator`、`MindmapEngine` |
+| `packages/store` | `@raymind/store` | `MindmapDocument`（实现 `MindmapDocumentAdapter`）、Undo/Redo、`MindmapStorage`（IndexedDB）、版本化 JSON 信封及 SVG / Markdown / `.xmind` / FreeMind `.mm` 转换器 |
+| `packages/platform` | `@raymind/platform` | `PlatformHost` / `PlatformCapabilities` 跨端接口 + 浏览器默认实现 `createWebPlatformHost()` |
+| `packages/workbench` | `@raymind/workbench` | 双端共享工作台 UI（`mountWorkbench`、简约欢迎页、工具栏、右键菜单、节点悬浮气泡、大纲抽屉、小地图） |
+| `apps/web` | `@raymind/web` | Web 端独立入口（端口 `5173`），仅注入 `createWebPlatformHost()` |
+| `apps/desktop` | `@raymind/desktop` | Tauri v2 桌面端壳层（Vite 端口 `5174` + `src-tauri/` Rust 后端 + 离线 DMG 打包脚本） |
 
 ---
 
@@ -55,7 +55,7 @@
 ### 3.1 渲染性能红线（万级节点 60fps + 静止零 CPU）
 - **严禁常驻 `requestAnimationFrame` 循环**：`MindmapEngine` 仅在收到输入、文档变更或动画进行中时通过 `gridDirty` / `staticDirty` / `overlayDirty` 脏标记按需调度帧绘制，静止后必须完全停止 rAF。
 - **三层 Canvas 职责隔离**：
-  1. **Grid Canvas（底层）**：点阵背景已抽象为跨主题公共能力（`@mindmap/theme` 的 `SHARED_CANVAS_DOT_GRID` / `resolveCanvasDotGrid` + `@mindmap/core` 的 `DotGridLayer`），必须基于缓存的 `CanvasPattern` 平铺，禁止按点遍历绘制；显隐状态贯穿所有主题，由 `MindmapEngine.setShowGrid()` 统一控制，`zoom < grid.minZoom` 时自动跳过。
+  1. **Grid Canvas（底层）**：点阵背景已抽象为跨主题公共能力（`@raymind/theme` 的 `SHARED_CANVAS_DOT_GRID` / `resolveCanvasDotGrid` + `@raymind/core` 的 `DotGridLayer`），必须基于缓存的 `CanvasPattern` 平铺，禁止按点遍历绘制；显隐状态贯穿所有主题，由 `MindmapEngine.setShowGrid()` 统一控制，`zoom < grid.minZoom` 时自动跳过。
   2. **Static Content Canvas（中间层）**：必须先通过 `SpatialIndex.queryViewport()` 做 `O(log N)` 视口剔除，再对同色同宽连线进行 `Path2D` 合批；高密度场景（可见节点较多）应避免高开销 `shadowBlur`；`zoom < theme.canvas.lodMinZoom` 时切入 LOD 简化渲染。
   3. **Interaction Overlay Canvas（顶层）**：负责悬停态、选中态、编辑态边框、祖先路径高亮、框选矩形与拖拽幽灵卡片。
 - **文本测量缓存**：所有文本换行与尺寸计算走 `TextMeasurer` LRU 缓存，切勿在渲染热路径重复创建 Canvas 或频繁 `measureText`。
@@ -65,7 +65,7 @@
 - 必须保持 `compositionstart` / `compositionend` 组合态锁，确保中文输入法选词按 `Enter` / `Escape` / `Backspace` 不会误触发节点提交或删除。
 
 ### 3.3 画布与 SVG 导出 1:1 视觉一致
-- 曲线连线（`computeEdgeEndpoints`）、直线倒角（`computeOrthogonalEdgeGeometry` / `formatOrthogonalEdgeSvgPath`）以及跨主题全局一级主干线型（`EdgeProfile`: `'uniform' | 'tapered'`，对应 `computeTaperedTrunkGeometry` 与 `computeTaperedOrthogonalTrunkGeometry`）是 `@mindmap/core` 与 `@mindmap/store/src/converter.ts` 共享的几何源。
+- 曲线连线（`computeEdgeEndpoints`）、直线倒角（`computeOrthogonalEdgeGeometry` / `formatOrthogonalEdgeSvgPath`）以及跨主题全局一级主干线型（`EdgeProfile`: `'uniform' | 'tapered'`，对应 `computeTaperedTrunkGeometry` 与 `computeTaperedOrthogonalTrunkGeometry`）是 `@raymind/core` 与 `@raymind/store/src/converter.ts` 共享的几何源。
 - 修改连线样式、节点形态、标签圆角或主题 Token 时，必须同步核对 `exportToSvg()` 并在 `packages/core/src/__tests__/core.test.ts` 与 `packages/store/src/__tests__/store.test.ts` 中保持测试覆盖。
 
 ### 3.4 交互模式与 UI 布局约定
@@ -87,11 +87,11 @@
   4. `apps/desktop/src-tauri/tauri.conf.json` 按需更新 `bundle.fileAssociations`
 
 ### 3.6 主题命名、深浅模式解耦与去品牌化规范
-- 亮色/暗色外观模式（`ColorMode = 'light' | 'dark'`，持久化键 `mindmap-studio-color-mode`）已与视觉风格正交解耦，每套主题均内置亮/暗双变体且保持零几何偏移：
+- 亮色/暗色外观模式（`ColorMode = 'light' | 'dark'`，持久化键 `raymind-color-mode`）已与视觉风格正交解耦，每套主题均内置亮/暗双变体且保持零几何偏移：
   - `classic-light`（`CLASSIC_THEME` / `CLASSIC_DARK_THEME` / **经典**，默认主题）
   - `minimal-elegant`（`MINIMAL_ELEGANT_THEME` / `MINIMAL_ELEGANT_DARK_THEME` / **流光**）
   - `xmind-classic`（`XMIND_CLASSIC_THEME` / `XMIND_CLASSIC_DARK_THEME` / **彩虹**；旧版 `xmind-dark` 通过 `normalizeThemeSelection` 自动迁移至 `xmind-classic` + `dark`）
-  - `solid-color`（`SOLID_THEME` / `createSolidTheme` / **纯色**，与多彩主题严格互斥，支持在流光 7 色 `SOLID_ACCENT_PRESETS` 间切换并持久化 `mindmap-studio-solid-accent`）
+  - `solid-color`（`SOLID_THEME` / `createSolidTheme` / **纯色**，与多彩主题严格互斥，支持在流光 7 色 `SOLID_ACCENT_PRESETS` 间切换并持久化 `raymind-solid-accent`）
 - 新增或修改主题默认值/背景色时，需同步检查：
   - `packages/theme/src/index.ts`
   - `packages/workbench/src/template.ts` 与 `packages/workbench/src/mount.ts`
@@ -123,7 +123,7 @@ pnpm build:desktop    # 构建 Tauri 桌面安装包 (macOS: .app + 离线 .dmg)
    ```
 2. **macOS `.dmg` 打包机制（勿退回默认 `bundle_dmg.sh`）**：
    - `apps/desktop/scripts/build-desktop.mjs` 在 macOS 上会先运行 `tauri build --bundles app`，随后在临时 staging 目录软链 `/Applications`，使用单次离线 `hdiutil create -srcfolder ... -format UDZO` 生成 `.dmg`。
-   - 这样可以彻底规避新版 macOS 上 Tauri 内置 `bundle_dmg.sh` 挂载临时镜像时频繁触发 `hdiutil detach ... 资源忙` 失败的问题。仅需重打 `.dmg` 时可运行 `pnpm --filter @mindmap/desktop build:dmg-only`。
+   - 这样可以彻底规避新版 macOS 上 Tauri 内置 `bundle_dmg.sh` 挂载临时镜像时频繁触发 `hdiutil detach ... 资源忙` 失败的问题。仅需重打 `.dmg` 时可运行 `pnpm --filter @raymind/desktop build:dmg-only`。
 3. **Rust 后端快速检查**：仅修改 `apps/desktop/src-tauri/` 时，可先运行：
    ```bash
    cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml

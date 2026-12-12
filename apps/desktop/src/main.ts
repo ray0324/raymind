@@ -1,4 +1,4 @@
-import { mountWorkbench, showToast } from '@mindmap/workbench';
+import { mountWorkbench, showToast } from '@raymind/workbench';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';

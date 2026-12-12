@@ -3,7 +3,7 @@ import {
   getNodeStyleForDepth,
   type BranchColorToken,
   type MindmapTheme,
-} from '@mindmap/theme';
+} from '@raymind/theme';
 import type { TextMeasurer } from './text-measurer';
 import type {
   BBox,

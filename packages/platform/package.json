@@ -1,5 +1,5 @@
 {
-  "name": "@mindmap/platform",
+  "name": "@raymind/platform",
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -11,8 +11,8 @@
     }
   },
   "dependencies": {
-    "@mindmap/core": "workspace:*",
-    "@mindmap/store": "workspace:*"
+    "@raymind/core": "workspace:*",
+    "@raymind/store": "workspace:*"
   },
   "scripts": {
     "build": "tsc -b"

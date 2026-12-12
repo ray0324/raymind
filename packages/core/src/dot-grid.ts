@@ -1,4 +1,4 @@
-import { resolveCanvasDotGrid, type CanvasDotGridSpec, type MindmapTheme } from '@mindmap/theme';
+import { resolveCanvasDotGrid, type CanvasDotGridSpec, type MindmapTheme } from '@raymind/theme';
 import type { Camera } from './camera';
 
 /**

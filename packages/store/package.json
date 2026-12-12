@@ -1,5 +1,5 @@
 {
-  "name": "@mindmap/store",
+  "name": "@raymind/store",
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -11,8 +11,8 @@
     }
   },
   "dependencies": {
-    "@mindmap/core": "workspace:*",
-    "@mindmap/theme": "workspace:*",
+    "@raymind/core": "workspace:*",
+    "@raymind/theme": "workspace:*",
     "fflate": "^0.8.3"
   },
   "scripts": {

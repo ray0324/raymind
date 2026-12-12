@@ -1,4 +1,4 @@
-@import '@mindmap/workbench/styles.css';
+@import '@raymind/workbench/styles.css';
 
 /* Invisible fallback drag strip for frameless macOS overlay titlebar (54px frosted glass bar) */
 .desktop-titlebar-drag {

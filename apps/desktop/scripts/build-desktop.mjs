@@ -17,9 +17,9 @@ const desktopDir = resolve(__dirname, '..');
 const tauriDir = join(desktopDir, 'src-tauri');
 const tauriConf = JSON.parse(readFileSync(join(tauriDir, 'tauri.conf.json'), 'utf8'));
 
-const productName = tauriConf.productName || 'Mindmap Studio';
+const productName = tauriConf.productName || 'RayMind';
 const version = tauriConf.version || '0.1.0';
-const bundleIdentifier = tauriConf.identifier || 'com.mindmap.studio';
+const bundleIdentifier = tauriConf.identifier || 'com.raymind.app';
 const skipTauriBuild = process.argv.includes('--dmg-only');
 
 function ensureMacAppSignature(appPath) {

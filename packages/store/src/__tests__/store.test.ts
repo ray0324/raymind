@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
-import { LayoutEngine, TextMeasurer } from '@mindmap/core';
+import { LayoutEngine, TextMeasurer } from '@raymind/core';
 import {
   CLASSIC_DARK_THEME,
   CLASSIC_THEME,
@@ -17,7 +17,7 @@ import {
   getBranchColor,
   getThemeByName,
   normalizeThemeSelection,
-} from '@mindmap/theme';
+} from '@raymind/theme';
 import {
   MINDMAP_FILE_SCHEMA_VERSION,
   MindmapDocument,
@@ -32,7 +32,7 @@ import {
   importFromXmind,
 } from '../index';
 
-describe('@mindmap/store', () => {
+describe('@raymind/store', () => {
   it('MindmapDocument supports CRUD, cycle-safe reparenting, indent/outdent, and Undo/Redo', () => {
     const doc = new MindmapDocument();
     const rootId = doc.getTree().rootId;
@@ -337,7 +337,7 @@ describe('@mindmap/store', () => {
 
     const parsedObj = JSON.parse(serialized);
     expect(parsedObj.schemaVersion).toBe(MINDMAP_FILE_SCHEMA_VERSION);
-    expect(parsedObj.app).toBe('mindmap-studio');
+    expect(parsedObj.app).toBe('raymind');
 
     const imported = importDocumentEnvelope(serialized);
     expect(imported.tree.nodes[imported.tree.rootId].text).toBe('双端文档');

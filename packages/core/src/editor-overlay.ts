@@ -1,4 +1,4 @@
-import type { MindmapTheme } from '@mindmap/theme';
+import type { MindmapTheme } from '@raymind/theme';
 import type { Camera } from './camera';
 import type { LayoutNode, NodeId } from './types';
 

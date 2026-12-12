@@ -1,12 +1,12 @@
 [package]
-name = "mindmap-desktop"
+name = "raymind-desktop"
 version = "0.1.0"
-description = "Mindmap Studio — High-Performance Infinite Canvas Mindmap Desktop Client"
-authors = ["Mindmap Studio"]
+description = "RayMind — High-Performance Infinite Canvas Mindmap Desktop Client"
+authors = ["RayMind"]
 edition = "2021"
 
 [lib]
-name = "mindmap_desktop_lib"
+name = "raymind_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

@@ -1,5 +1,5 @@
-import type { ContextMenuEventPayload, MindmapEngine } from '@mindmap/core';
-import type { MindmapDocument } from '@mindmap/store';
+import type { ContextMenuEventPayload, MindmapEngine } from '@raymind/core';
+import type { MindmapDocument } from '@raymind/store';
 import { showToast } from './toast';
 
 interface MenuItemDef {

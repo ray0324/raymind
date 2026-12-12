@@ -8,7 +8,7 @@ import type {
   PlatformHost,
   StoredDocumentSnapshot,
   WindowPresentationMode,
-} from '@mindmap/platform';
+} from '@raymind/platform';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { readText as readClipboardText, writeText as writeClipboardText } from '@tauri-apps/plugin-clipboard-manager';
@@ -222,7 +222,8 @@ export function createTauriPlatformHost(): PlatformHost {
     },
 
     setWindowTitle(title: string, dirty = false): void {
-      const formatted = dirty ? `● ${title} — Mindmap Studio` : `${title} — Mindmap Studio`;
+      const formatted =
+        title === 'RayMind' ? 'RayMind' : dirty ? `● ${title} — RayMind` : `${title} — RayMind`;
       document.title = formatted;
       void getCurrentWindow().setTitle(formatted).catch(() => {});
     },

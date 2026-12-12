@@ -1,4 +1,4 @@
-import { SOLID_ACCENT_PRESETS } from '@mindmap/theme';
+import { SOLID_ACCENT_PRESETS } from '@raymind/theme';
 import { createBrandLogoSvg } from './logo';
 
 export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false): string {
@@ -26,7 +26,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
   ).join('');
   return `
     <!-- Minimalist Welcome Screen -->
-    <section class="welcome-screen" id="welcome-screen" aria-label="欢迎使用 Mindmap Studio">
+    <section class="welcome-screen" id="welcome-screen" aria-label="欢迎使用 RayMind">
       <div class="welcome-topbar"${dragRegionAttr}>
         <button
           class="welcome-icon-btn"
@@ -49,7 +49,7 @@ export function createWorkbenchMarkup(titleBarInsetLeft = 0, isDesktop = false):
           <div class="welcome-emblem" aria-hidden="true">
             ${createBrandLogoSvg('rm-wl', 40)}
           </div>
-          <h1 class="welcome-title">Mindmap Studio</h1>
+          <h1 class="welcome-title">RayMind</h1>
           <p class="welcome-subtitle">轻盈专注的无限画布思维导图</p>
         </div>
 

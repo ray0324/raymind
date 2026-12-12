@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Mindmap Studio",
+  "productName": "RayMind",
   "version": "0.1.0",
-  "identifier": "com.mindmap.studio",
+  "identifier": "com.raymind.app",
   "build": {
     "beforeDevCommand": "pnpm run dev:vite",
     "devUrl": "http://127.0.0.1:5174",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Mindmap Studio",
+        "title": "RayMind",
         "width": 720,
         "height": 580,
         "minWidth": 620,
@@ -43,7 +43,7 @@
     "fileAssociations": [
       {
         "ext": ["mindmap"],
-        "name": "Mindmap Studio Document",
+        "name": "RayMind Document",
         "mimeType": "application/json",
         "role": "Editor"
       },

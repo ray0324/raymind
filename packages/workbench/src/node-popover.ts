@@ -1,5 +1,5 @@
-import type { MindmapEngine, NodeId, PriorityLevel } from '@mindmap/core';
-import type { MindmapDocument } from '@mindmap/store';
+import type { MindmapEngine, NodeId, PriorityLevel } from '@raymind/core';
+import type { MindmapDocument } from '@raymind/store';
 
 export type PopoverSubPanel = 'priority' | 'progress' | 'tag' | null;
 

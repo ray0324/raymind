@@ -228,18 +228,18 @@ fn build_native_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     {
         let app_menu = Submenu::with_items(
             app,
-            "Mindmap Studio",
+            "RayMind",
             true,
             &[
-                &PredefinedMenuItem::about(app, Some("关于 Mindmap Studio"), None)?,
+                &PredefinedMenuItem::about(app, Some("关于 RayMind"), None)?,
                 &PredefinedMenuItem::separator(app)?,
                 &PredefinedMenuItem::services(app, Some("服务"))?,
                 &PredefinedMenuItem::separator(app)?,
-                &PredefinedMenuItem::hide(app, Some("隐藏 Mindmap Studio"))?,
+                &PredefinedMenuItem::hide(app, Some("隐藏 RayMind"))?,
                 &PredefinedMenuItem::hide_others(app, Some("隐藏其他"))?,
                 &PredefinedMenuItem::show_all(app, Some("全部显示"))?,
                 &PredefinedMenuItem::separator(app)?,
-                &PredefinedMenuItem::quit(app, Some("退出 Mindmap Studio"))?,
+                &PredefinedMenuItem::quit(app, Some("退出 RayMind"))?,
             ],
         )?;
         Menu::with_items(app, &[&app_menu, &file_menu, &edit_menu, &view_menu, &window_menu])
@@ -280,7 +280,7 @@ pub fn run() {
             let _ = app.emit("menu-action", id);
         })
         .build(tauri::generate_context!())
-        .expect("error while building Mindmap Studio desktop app");
+        .expect("error while building RayMind desktop app");
 
     app.run(|app_handle, event| {
         #[cfg(target_os = "macos")]

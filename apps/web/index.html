@@ -4,12 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <title>Mindmap Studio — 高性能无限画布思维导图</title>
+    <title>RayMind — 高性能无限画布思维导图</title>
     <link rel="stylesheet" href="/src/styles.css" />
     <script>
       (function () {
-        var t = localStorage.getItem('mindmap-studio-theme') || 'classic-light';
-        var savedMode = localStorage.getItem('mindmap-studio-color-mode');
+        var t = localStorage.getItem('raymind-theme') || 'classic-light';
+        var savedMode = localStorage.getItem('raymind-color-mode');
         var isDark = savedMode ? savedMode === 'dark' : t === 'xmind-dark';
         var bg = isDark
           ? t === 'minimal-elegant' || t === 'solid-color'

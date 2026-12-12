@@ -1,5 +1,5 @@
-import type { ClipboardAdapter, MindmapTreeData } from '@mindmap/core';
-import { MindmapStorage } from '@mindmap/store';
+import type { ClipboardAdapter, MindmapTreeData } from '@raymind/core';
+import { MindmapStorage } from '@raymind/store';
 import type {
   OpenFileOptions,
   OpenedFileResult,
@@ -161,7 +161,11 @@ export function createWebPlatformHost(): PlatformHost {
 
     setWindowTitle(title: string, dirty = false): void {
       if (typeof document === 'undefined') return;
-      document.title = dirty ? `● ${title} — Mindmap Studio` : `${title} — Mindmap Studio`;
+      if (title === 'RayMind') {
+        document.title = 'RayMind';
+        return;
+      }
+      document.title = dirty ? `● ${title} — RayMind` : `${title} — RayMind`;
     },
   };
 }

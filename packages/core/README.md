@@ -1,4 +1,4 @@
-# `@mindmap/core`
+# `@raymind/core`
 
 零 UI 框架依赖的高性能无限画布思维导图渲染、布局与交互内核，支持万级节点 60fps 交互与静止零 CPU 占用。
 
@@ -19,5 +19,5 @@
 
 ## 依赖边界
 
-- 依赖 `@mindmap/theme` 与 `rbush`。
+- 依赖 `@raymind/theme` 与 `rbush`。
 - 通过 `MindmapDocumentAdapter` 与 `ClipboardAdapter` 解耦底层状态存储与宿主平台，不直接绑定 React、IndexedDB 或 Tauri。

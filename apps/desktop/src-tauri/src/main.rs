@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    mindmap_desktop_lib::run();
+    raymind_desktop_lib::run();
 }

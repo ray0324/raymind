@@ -1,5 +1,5 @@
 {
-  "name": "mindmap-studio",
+  "name": "raymind",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,12 +9,12 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "pnpm --filter @mindmap/web dev",
-    "dev:web": "pnpm --filter @mindmap/web dev",
-    "dev:desktop": "pnpm --filter @mindmap/desktop dev",
-    "build": "pnpm --filter @mindmap/web... build",
-    "build:web": "pnpm --filter @mindmap/web... build",
-    "build:desktop": "pnpm --filter @mindmap/desktop build",
+    "dev": "pnpm --filter @raymind/web dev",
+    "dev:web": "pnpm --filter @raymind/web dev",
+    "dev:desktop": "pnpm --filter @raymind/desktop dev",
+    "build": "pnpm --filter @raymind/web... build",
+    "build:web": "pnpm --filter @raymind/web... build",
+    "build:desktop": "pnpm --filter @raymind/desktop build",
     "typecheck": "tsc -b packages/theme packages/core packages/store packages/platform packages/workbench apps/web apps/desktop",
     "test": "vitest run"
   },

@@ -1,11 +1,11 @@
-# Mindmap Studio
+# RayMind
 
 高性能无限画布思维导图纯 TypeScript 核心引擎与双端（Web + 桌面端就绪）Monorepo 工程。
 
 ## Monorepo 结构
 
-- [`packages/theme`](packages/theme/README.md) (`@mindmap/theme`)：视觉主题（经典 / 流光 / 彩虹 / 纯色 7 配色）与独立亮暗外观模式（`ColorMode`）Design Token、层级排版与连线规范。
-- [`packages/core`](packages/core/README.md) (`@mindmap/core`)：零框架依赖的无限画布渲染与交互内核：
+- [`packages/theme`](packages/theme/README.md) (`@raymind/theme`)：视觉主题（经典 / 流光 / 彩虹 / 纯色 7 配色）与独立亮暗外观模式（`ColorMode`）Design Token、层级排版与连线规范。
+- [`packages/core`](packages/core/README.md) (`@raymind/core`)：零框架依赖的无限画布渲染与交互内核：
   - `Camera`：世界/屏幕坐标矩阵变换、10%～400% 光标中心缩放、Retina 多屏 DPR 自适应与 `fitView`
   - `TextMeasurer`：离屏 Canvas 中英文混排自动换行测量与 LRU 缓存
   - `LayoutEngine`：双向导图 / 向右逻辑图递归包围盒布局 + 沿祖先链增量局部重排（`incrementalReflow`）
@@ -14,11 +14,11 @@
   - `EditorOverlay`：与 Canvas 像素级对齐的双态零抖动 DOM 浮层编辑器，内置中文 IME 组合态锁
   - `Animator`：200ms `cubic-bezier(0.2, 0, 0, 1)` 节点让位与相机平滑缓动
   - 支持注入宿主 `ClipboardAdapter` 与二进制 `exportPngBytes()` 导出
-- [`packages/store`](packages/store/README.md) (`@mindmap/store`)：纯 TS 文档树模型（解耦 `MindmapDocumentAdapter`，预留 Loro CRDT 接入）、Undo/Redo 历史栈、IndexedDB 自动保存、版本化 `.mindmap.json` 信封格式及 Markdown / `.xmind` / FreeMind `.mm` / 无损矢量 SVG 转换器。
-- [`packages/platform`](packages/platform/README.md) (`@mindmap/platform`)：跨端宿主桥接抽象层（`PlatformHost`、`PlatformCapabilities`）及浏览器默认实现 `createWebPlatformHost()`，零 Tauri 依赖。
-- [`packages/workbench`](packages/workbench/README.md) (`@mindmap/workbench`)：Web 与 Tauri 客户端共享的完整工作台 UI（悬浮工具栏、右键上下文菜单、节点悬浮气泡、双向大纲、小地图、拖拽文件导入），全部宿主能力均通过 `PlatformHost` 注入。
-- [`apps/web`](apps/web/README.md) (`@mindmap/web`)：纯 Web 独立应用入口（仅依赖 `@mindmap/platform` + `@mindmap/workbench`，零 Tauri 依赖）。
-- [`apps/desktop`](apps/desktop/README.md) (`@mindmap/desktop`)：Tauri v2 桌面客户端壳层（共享 `@mindmap/workbench`，接入原生文件读写对话框、AppData 自动草稿、系统剪贴板、macOS 沉浸式标题栏、原生菜单栏、文件拖入打开、`.mindmap`/`.xmind` 文件关联与未保存关闭拦截）。
+- [`packages/store`](packages/store/README.md) (`@raymind/store`)：纯 TS 文档树模型（解耦 `MindmapDocumentAdapter`，预留 Loro CRDT 接入）、Undo/Redo 历史栈、IndexedDB 自动保存、版本化 `.mindmap.json` 信封格式及 Markdown / `.xmind` / FreeMind `.mm` / 无损矢量 SVG 转换器。
+- [`packages/platform`](packages/platform/README.md) (`@raymind/platform`)：跨端宿主桥接抽象层（`PlatformHost`、`PlatformCapabilities`）及浏览器默认实现 `createWebPlatformHost()`，零 Tauri 依赖。
+- [`packages/workbench`](packages/workbench/README.md) (`@raymind/workbench`)：Web 与 Tauri 客户端共享的完整工作台 UI（悬浮工具栏、右键上下文菜单、节点悬浮气泡、双向大纲、小地图、拖拽文件导入），全部宿主能力均通过 `PlatformHost` 注入。
+- [`apps/web`](apps/web/README.md) (`@raymind/web`)：纯 Web 独立应用入口（仅依赖 `@raymind/platform` + `@raymind/workbench`，零 Tauri 依赖）。
+- [`apps/desktop`](apps/desktop/README.md) (`@raymind/desktop`)：Tauri v2 桌面客户端壳层（共享 `@raymind/workbench`，接入原生文件读写对话框、AppData 自动草稿、系统剪贴板、macOS 沉浸式标题栏、原生菜单栏、文件拖入打开、`.mindmap`/`.xmind` 文件关联与未保存关闭拦截）。
 
 ## 工具链要求
 

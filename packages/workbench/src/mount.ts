@@ -5,8 +5,8 @@ import {
   type EdgeStyle,
   type LayoutMode,
   type MindmapTreeData,
-} from '@mindmap/core';
-import type { FileFilter, OpenedFileResult, PlatformHost } from '@mindmap/platform';
+} from '@raymind/core';
+import type { FileFilter, OpenedFileResult, PlatformHost } from '@raymind/platform';
 import {
   MindmapDocument,
   exportDocumentEnvelope,
@@ -16,7 +16,7 @@ import {
   importFromFreemind,
   importFromMarkdown,
   importFromXmind,
-} from '@mindmap/store';
+} from '@raymind/store';
 import {
   SOLID_THEME_NAME,
   getSolidAccentPreset,
@@ -24,7 +24,7 @@ import {
   normalizeThemeSelection,
   type ColorMode,
   type MindmapTheme,
-} from '@mindmap/theme';
+} from '@raymind/theme';
 import { ContextMenuController } from './context-menu';
 import { MinimapController } from './minimap';
 import { NodePopoverController } from './node-popover';
@@ -76,15 +76,15 @@ export interface WorkbenchHandle {
 }
 
 const DEFAULT_DOC_STORAGE_KEY = 'default-mindmap';
-const SESSION_VIEW_KEY = 'mindmap-studio-session-view';
-const THEME_PREF_KEY = 'mindmap-studio-theme';
-const COLOR_MODE_PREF_KEY = 'mindmap-studio-color-mode';
-const SOLID_ACCENT_PREF_KEY = 'mindmap-studio-solid-accent';
-const LAYOUT_MODE_PREF_KEY = 'mindmap-studio-layout-mode';
-const EDGE_STYLE_PREF_KEY = 'mindmap-studio-edge-style';
-const EDGE_PROFILE_PREF_KEY = 'mindmap-studio-edge-profile';
-const SHOW_GRID_PREF_KEY = 'mindmap-studio-show-grid';
-const SHOW_MINIMAP_PREF_KEY = 'mindmap-studio-show-minimap';
+const SESSION_VIEW_KEY = 'raymind-session-view';
+const THEME_PREF_KEY = 'raymind-theme';
+const COLOR_MODE_PREF_KEY = 'raymind-color-mode';
+const SOLID_ACCENT_PREF_KEY = 'raymind-solid-accent';
+const LAYOUT_MODE_PREF_KEY = 'raymind-layout-mode';
+const EDGE_STYLE_PREF_KEY = 'raymind-edge-style';
+const EDGE_PROFILE_PREF_KEY = 'raymind-edge-profile';
+const SHOW_GRID_PREF_KEY = 'raymind-show-grid';
+const SHOW_MINIMAP_PREF_KEY = 'raymind-show-minimap';
 
 function getSessionView(): 'welcome' | 'editor' | null {
   try {
@@ -200,7 +200,7 @@ function formatRelativeTime(updatedAt: number): string {
 }
 
 /**
- * Mounts the shared Mindmap Studio workbench inside `container` using the injected `PlatformHost`.
+ * Mounts the shared RayMind workbench inside `container` using the injected `PlatformHost`.
  * Zero browser-only file/clipboard/storage assumptions: works identically on Web and Tauri v2.
  */
 export async function mountWorkbench(options: MountWorkbenchOptions): Promise<WorkbenchHandle> {
@@ -500,7 +500,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     dirty = isDirtyFlag;
     const title = getDisplayTitle();
     docTitleEl.textContent = title;
-    host.setWindowTitle(welcomeVisible ? 'Mindmap Studio' : title, welcomeVisible ? false : dirty);
+    host.setWindowTitle(welcomeVisible ? 'RayMind' : title, welcomeVisible ? false : dirty);
   };
 
   const syncWelcomeResumeCard = () => {
@@ -946,7 +946,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
         `${rootTitle}.mindmap.json`,
         json,
         forceSaveAs ? null : currentFilePath,
-        [{ name: 'Mindmap Studio 文件', extensions: ['mindmap', 'json'] }]
+        [{ name: 'RayMind 文件', extensions: ['mindmap', 'json'] }]
       );
       if (!savedPath) return false;
       currentFilePath = savedPath;

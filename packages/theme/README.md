@@ -1,4 +1,4 @@
-# `@mindmap/theme`
+# `@raymind/theme`
 
 思维导图视觉主题与 Design Token 定义包，无任何外部运行时依赖。
 
@@ -16,4 +16,4 @@
 
 ## 依赖边界
 
-- 零运行时依赖，供 `@mindmap/core`、`@mindmap/store` 与 `@mindmap/workbench` 共同消费，确保画布实时渲染、小地图、大纲与 SVG/PNG 导出视觉 1:1 一致。
+- 零运行时依赖，供 `@raymind/core`、`@raymind/store` 与 `@raymind/workbench` 共同消费，确保画布实时渲染、小地图、大纲与 SVG/PNG 导出视觉 1:1 一致。

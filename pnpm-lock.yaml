@@ -200,10 +200,10 @@ importers:
 
   apps/desktop:
     dependencies:
-      '@mindmap/platform':
+      '@raymind/platform':
         specifier: workspace:*
         version: link:../../packages/platform
-      '@mindmap/workbench':
+      '@raymind/workbench':
         specifier: workspace:*
         version: link:../../packages/workbench
       '@tauri-apps/api':
@@ -222,16 +222,16 @@ importers:
 
   apps/web:
     dependencies:
-      '@mindmap/platform':
+      '@raymind/platform':
         specifier: workspace:*
         version: link:../../packages/platform
-      '@mindmap/workbench':
+      '@raymind/workbench':
         specifier: workspace:*
         version: link:../../packages/workbench
 
   packages/core:
     dependencies:
-      '@mindmap/theme':
+      '@raymind/theme':
         specifier: workspace:*
         version: link:../theme
       rbush:
@@ -240,19 +240,19 @@ importers:
 
   packages/platform:
     dependencies:
-      '@mindmap/core':
+      '@raymind/core':
         specifier: workspace:*
         version: link:../core
-      '@mindmap/store':
+      '@raymind/store':
         specifier: workspace:*
         version: link:../store
 
   packages/store:
     dependencies:
-      '@mindmap/core':
+      '@raymind/core':
         specifier: workspace:*
         version: link:../core
-      '@mindmap/theme':
+      '@raymind/theme':
         specifier: workspace:*
         version: link:../theme
       fflate:
@@ -263,16 +263,16 @@ importers:
 
   packages/workbench:
     dependencies:
-      '@mindmap/core':
+      '@raymind/core':
         specifier: workspace:*
         version: link:../core
-      '@mindmap/platform':
+      '@raymind/platform':
         specifier: workspace:*
         version: link:../platform
-      '@mindmap/store':
+      '@raymind/store':
         specifier: workspace:*
         version: link:../store
-      '@mindmap/theme':
+      '@raymind/theme':
         specifier: workspace:*
         version: link:../theme
 

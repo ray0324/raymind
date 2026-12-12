@@ -1,5 +1,5 @@
-import type { ClipboardAdapter, MindmapTreeData } from '@mindmap/core';
-import type { MindmapFileMeta } from '@mindmap/store';
+import type { ClipboardAdapter, MindmapTreeData } from '@raymind/core';
+import type { MindmapFileMeta } from '@raymind/store';
 
 export type { ClipboardAdapter, MindmapTreeData };
 

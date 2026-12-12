@@ -1,4 +1,4 @@
-import type { BranchColorToken, NodeStyleToken } from '@mindmap/theme';
+import type { BranchColorToken, NodeStyleToken } from '@raymind/theme';
 
 export type NodeId = string;
 export type LayoutMode = 'mindmap' | 'right';
@@ -143,8 +143,8 @@ export interface ClipboardAdapter {
 }
 
 /**
- * Decoupled document adapter interface implemented by @mindmap/store
- * (or any future Loro CRDT store) so @mindmap/core stays framework & store agnostic.
+ * Decoupled document adapter interface implemented by @raymind/store
+ * (or any future Loro CRDT store) so @raymind/core stays framework & store agnostic.
  */
 export interface MindmapDocumentAdapter {
   getTree(): MindmapTreeData;

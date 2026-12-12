@@ -3,7 +3,7 @@ import type {
   MindmapNodeData,
   MindmapTreeData,
   NodeId,
-} from '@mindmap/core';
+} from '@raymind/core';
 
 export interface DocumentChangeEvent {
   kind: 'add' | 'update' | 'delete' | 'move' | 'collapse' | 'undo' | 'redo' | 'replace';

@@ -4,9 +4,9 @@ import type {
   MindmapTreeData,
   NodeId,
   PriorityLevel,
-} from '@mindmap/core';
-import type { MindmapDocument } from '@mindmap/store';
-import { getBranchColor } from '@mindmap/theme';
+} from '@raymind/core';
+import type { MindmapDocument } from '@raymind/store';
+import { getBranchColor } from '@raymind/theme';
 
 const DEFAULT_MAX_OUTLINE_ROWS = 800;
 const EDIT_COMMIT_DELAY_MS = 600;

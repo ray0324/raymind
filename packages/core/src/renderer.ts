@@ -1,4 +1,4 @@
-import { resolveNodeFillColor, type MindmapTheme } from '@mindmap/theme';
+import { resolveNodeFillColor, type MindmapTheme } from '@raymind/theme';
 import type { Camera } from './camera';
 import { DotGridLayer } from './dot-grid';
 import type { SpatialIndex } from './spatial-index';

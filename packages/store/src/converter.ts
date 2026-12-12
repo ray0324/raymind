@@ -14,8 +14,8 @@ import {
   type MindmapTreeData,
   type NodeId,
   type PriorityLevel,
-} from '@mindmap/core';
-import { resolveNodeFillColor, type ColorMode, type MindmapTheme } from '@mindmap/theme';
+} from '@raymind/core';
+import { resolveNodeFillColor, type ColorMode, type MindmapTheme } from '@raymind/theme';
 import { strFromU8, unzipSync } from 'fflate';
 import { createNodeId } from './document';
 
@@ -798,7 +798,7 @@ export interface MindmapFileMeta {
 
 export interface MindmapFileEnvelope {
   schemaVersion: typeof MINDMAP_FILE_SCHEMA_VERSION;
-  app: 'mindmap-studio';
+  app: 'raymind';
   meta: MindmapFileMeta;
   tree: MindmapTreeData;
 }
@@ -809,7 +809,7 @@ export function exportDocumentEnvelope(
 ): string {
   const envelope: MindmapFileEnvelope = {
     schemaVersion: MINDMAP_FILE_SCHEMA_VERSION,
-    app: 'mindmap-studio',
+    app: 'raymind',
     meta: {
       updatedAt: Date.now(),
       ...meta,

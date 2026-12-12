@@ -5,7 +5,7 @@ import {
   SHARED_CANVAS_DOT_GRID,
   XMIND_CLASSIC_THEME,
   resolveCanvasDotGrid,
-} from '@mindmap/theme';
+} from '@raymind/theme';
 import {
   Camera,
   DotGridLayer,
@@ -42,7 +42,7 @@ function buildSyntheticTree(count: number): MindmapTreeData {
   return { rootId: 'root', nodes };
 }
 
-describe('@mindmap/core', () => {
+describe('@raymind/core', () => {
   it('Camera preserves anchor point on zoomAt and clamps zoom to [0.1, 4.0]', () => {
     const cam = new Camera(1200, 800, 2);
     cam.setState({ x: 300, y: 200, zoom: 1 });

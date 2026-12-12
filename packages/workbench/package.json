@@ -1,5 +1,5 @@
 {
-  "name": "@mindmap/workbench",
+  "name": "@raymind/workbench",
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -12,10 +12,10 @@
     "./styles.css": "./src/styles.css"
   },
   "dependencies": {
-    "@mindmap/core": "workspace:*",
-    "@mindmap/platform": "workspace:*",
-    "@mindmap/store": "workspace:*",
-    "@mindmap/theme": "workspace:*"
+    "@raymind/core": "workspace:*",
+    "@raymind/platform": "workspace:*",
+    "@raymind/store": "workspace:*",
+    "@raymind/theme": "workspace:*"
   },
   "scripts": {
     "build": "tsc -b"

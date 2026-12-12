@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Least-privilege capabilities for Mindmap Studio main window",
+  "description": "Least-privilege capabilities for RayMind main window",
   "windows": ["main"],
   "permissions": [
     "core:default",

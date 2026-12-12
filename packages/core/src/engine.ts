@@ -1,4 +1,4 @@
-import { CLASSIC_THEME, type MindmapTheme } from '@mindmap/theme';
+import { CLASSIC_THEME, type MindmapTheme } from '@raymind/theme';
 import { Animator } from './animator';
 import { Camera } from './camera';
 import { EditorOverlay } from './editor-overlay';

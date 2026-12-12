@@ -1,4 +1,4 @@
-# `@mindmap/platform`
+# `@raymind/platform`
 
 Web 与桌面端（Tauri v2）共享的跨端宿主桥接抽象层，基于 Ports & Adapters 模式隔离平台差异。
 
@@ -12,5 +12,5 @@ Web 与桌面端（Tauri v2）共享的跨端宿主桥接抽象层，基于 Port
 
 ## 依赖边界
 
-- 依赖 `@mindmap/core` 与 `@mindmap/store`。
+- 依赖 `@raymind/core` 与 `@raymind/store`。
 - **严禁引入 `@tauri-apps/*` 等桌面端依赖**，保证 Web 生产产物零桌面端冗余体积；桌面端实现位于 `apps/desktop/src/tauri-host.ts`。

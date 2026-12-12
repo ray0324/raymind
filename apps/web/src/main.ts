@@ -1,5 +1,5 @@
-import { createWebPlatformHost } from '@mindmap/platform';
-import { mountWorkbench } from '@mindmap/workbench';
+import { createWebPlatformHost } from '@raymind/platform';
+import { mountWorkbench } from '@raymind/workbench';
 
 async function main(): Promise<void> {
   const container = document.getElementById('app');

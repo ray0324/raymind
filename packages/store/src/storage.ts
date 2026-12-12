@@ -1,6 +1,6 @@
-import type { MindmapTreeData } from '@mindmap/core';
+import type { MindmapTreeData } from '@raymind/core';
 
-const DB_NAME = 'mindmap-studio-db';
+const DB_NAME = 'raymind-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'documents';
 

@@ -1,4 +1,4 @@
-import type { BBox, MindmapEngine } from '@mindmap/core';
+import type { BBox, MindmapEngine } from '@raymind/core';
 
 /**
  * Lightweight native Canvas Minimap with offscreen node-layer caching.
