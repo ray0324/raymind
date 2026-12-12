@@ -364,6 +364,14 @@ export class MindmapEngine {
     return first ?? null;
   }
 
+  private getSelectedLineageId(): NodeId | null {
+    if (this.selectedIds.size !== 1) return null;
+    const id = this.getPrimarySelectedId();
+    if (!id) return null;
+    const node = this.layout.nodes.get(id);
+    return node && node.depth > 0 ? id : null;
+  }
+
   public getLayoutMode(): LayoutMode {
     return this.layoutEngine.getMode();
   }
@@ -463,6 +471,7 @@ export class MindmapEngine {
       this.spaceUsedForPan = false;
       this.releasePointerCaptureSafe();
 
+      const prevLineage = this.getSelectedLineageId();
       if (this.selectedIds.size > 0) {
         this.selectedIds.clear();
         this.emit('selectionChange', { selectedIds: [] });
@@ -470,7 +479,7 @@ export class MindmapEngine {
       if (hadInteractiveOverlay) {
         this.emit('interactionChange', { active: false });
       }
-      this.requestRender({ overlay: true });
+      this.requestRender({ static: prevLineage !== null, overlay: true });
     }
 
     this.updateIdleCursor();
@@ -480,10 +489,11 @@ export class MindmapEngine {
   public selectNode(id: NodeId, centerIfOffscreen = false): void {
     if (this.dragMode === 'pan') return;
     if (!this.layout.nodes.has(id)) return;
+    const prevLineage = this.getSelectedLineageId();
     this.selectedIds.clear();
     this.selectedIds.add(id);
     this.emit('selectionChange', { selectedIds: [id] });
-    this.requestRender({ overlay: true });
+    this.requestRender({ static: prevLineage !== this.getSelectedLineageId(), overlay: true });
     if (centerIfOffscreen) {
       this.ensureNodeInView(id, true);
     }
@@ -602,7 +612,7 @@ export class MindmapEngine {
       this.selectedIds.add(this.layout.rootId);
     }
     this.emit('selectionChange', { selectedIds: Array.from(this.selectedIds) });
-    this.requestRender({ overlay: true });
+    this.requestRender({ static: true, overlay: true });
   }
 
   public deleteSelectedKeepChildren(): boolean {
@@ -618,7 +628,7 @@ export class MindmapEngine {
       this.selectedIds.add(this.layout.rootId);
     }
     this.emit('selectionChange', { selectedIds: Array.from(this.selectedIds) });
-    this.requestRender({ overlay: true });
+    this.requestRender({ static: true, overlay: true });
     return true;
   }
 
@@ -930,7 +940,8 @@ export class MindmapEngine {
         this.spatialIndex,
         this.editor.getEditingNodeId(),
         posOverrides,
-        fastMotion
+        fastMotion,
+        this.getSelectedLineageId()
       );
       this.metrics.visibleNodes = stats.visibleNodes;
       this.metrics.drawCalls = stats.drawCalls;
@@ -1290,10 +1301,11 @@ export class MindmapEngine {
 
     if (hitNode) {
       if (!this.selectedIds.has(hitNode.id)) {
+        const prevLineage = this.getSelectedLineageId();
         this.selectedIds.clear();
         this.selectedIds.add(hitNode.id);
         this.emit('selectionChange', { selectedIds: [hitNode.id] });
-        this.requestRender({ overlay: true });
+        this.requestRender({ static: prevLineage !== this.getSelectedLineageId(), overlay: true });
       }
       this.emit('contextMenu', {
         kind: 'node',
@@ -1401,6 +1413,7 @@ export class MindmapEngine {
     // 2. Check node hit-test
     const hitNode = this.spatialIndex.hitTestNode(world.x, world.y);
     if (hitNode) {
+      const prevLineage = this.getSelectedLineageId();
       if (e.shiftKey || e.metaKey || e.ctrlKey) {
         if (this.selectedIds.has(hitNode.id)) {
           if (this.selectedIds.size > 1) this.selectedIds.delete(hitNode.id);
@@ -1412,7 +1425,7 @@ export class MindmapEngine {
         this.selectedIds.add(hitNode.id);
       }
       this.emit('selectionChange', { selectedIds: Array.from(this.selectedIds) });
-      this.requestRender({ overlay: true });
+      this.requestRender({ static: prevLineage !== this.getSelectedLineageId(), overlay: true });
 
       // Prepare potential drag for non-root node
       if (hitNode.depth > 0) {
@@ -1430,6 +1443,7 @@ export class MindmapEngine {
     }
 
     // 3. Empty canvas click/drag in Select mode -> Marquee multi-select (plain click clears selection)
+    const prevLineage = this.getSelectedLineageId();
     if (!e.shiftKey && !e.metaKey) {
       this.selectedIds.clear();
       this.emit('selectionChange', { selectedIds: [] });
@@ -1440,7 +1454,7 @@ export class MindmapEngine {
       rect: { minX: world.x, minY: world.y, maxX: world.x, maxY: world.y },
     };
     this.emit('interactionChange', { active: true });
-    this.requestRender({ overlay: true });
+    this.requestRender({ static: prevLineage !== this.getSelectedLineageId(), overlay: true });
   };
 
   private handlePointerMove = (e: PointerEvent): void => {
@@ -1484,11 +1498,12 @@ export class MindmapEngine {
         maxX: Math.max(this.marquee.startWorld.x, world.x),
         maxY: Math.max(this.marquee.startWorld.y, world.y),
       };
+      const prevLineage = this.getSelectedLineageId();
       const hits = this.spatialIndex.queryMarquee(this.marquee.rect);
       this.selectedIds.clear();
       for (const n of hits) this.selectedIds.add(n.id);
       this.emit('selectionChange', { selectedIds: Array.from(this.selectedIds) });
-      this.requestRender({ overlay: true });
+      this.requestRender({ static: prevLineage !== this.getSelectedLineageId(), overlay: true });
       return;
     }
 

@@ -433,6 +433,20 @@ export function computeTaperedOrthogonalTrunkGeometry(
   for (let i = sideA.length - 1; i >= 0; i--) {
     pushUnique(points, sideA[i]);
   }
+
+  // Enforce consistent CCW winding (negative signed area in screen Y-down coords) across
+  // all 4 quadrants and straight trunks so same-color batched Path2D fills (e.g. Solid theme)
+  // never self-cancel under the Canvas nonzero winding rule at shared T-junctions.
+  let signedArea2 = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    signedArea2 += a.x * b.y - b.x * a.y;
+  }
+  if (signedArea2 > 0) {
+    points.reverse();
+  }
+
   return { points };
 }
 
@@ -554,8 +568,8 @@ function traceRoundedRect(
 /**
  * Three-layer HTML5 2D Canvas rendering pipeline:
  *  1. Grid Canvas: dot matrix background (redraws only on camera change)
- *  2. Static Content Canvas: nodes, underlines, rich badges, Path2D-batched Bezier edges, LOD
- *  3. Overlay Canvas: ancestor lineage highlight, hover, selection, marquee, drag ghost & drop indicator
+ *  2. Static Content Canvas: Path2D-batched edges & lineage highlights, nodes, underlines, rich badges, LOD
+ *  3. Overlay Canvas: hover, selection, marquee, drag ghost & drop indicator
  */
 export class ThreeLayerRenderer {
   public readonly gridCanvas: HTMLCanvasElement;
@@ -683,7 +697,8 @@ export class ThreeLayerRenderer {
     spatialIndex: SpatialIndex,
     editingId: NodeId | null,
     posOverrides: Map<NodeId, Point> | null = null,
-    fastMotion = false
+    fastMotion = false,
+    selectedLineageId: NodeId | null = null
   ): StaticRenderStats {
     const t0 = performance.now();
     const ctx = this.staticCtx;
@@ -713,7 +728,8 @@ export class ThreeLayerRenderer {
       posOverrides,
       isLowDetail,
       zoom,
-      fastMotion
+      fastMotion,
+      selectedLineageId
     );
 
     ctx.restore();
@@ -736,20 +752,41 @@ export class ThreeLayerRenderer {
     posOverrides: Map<NodeId, Point> | null,
     isLowDetail: boolean,
     zoom = 1,
-    fastMotion = false
+    fastMotion = false,
+    selectedLineageId: NodeId | null = null
   ): number {
     let drawCalls = 0;
 
+    // Build selected ancestor lineage set so lineage highlights render in each edge's exact
+    // natural z-order (preserving sibling branch stacking AND staying cleanly behind all node cards).
+    let lineageIds: Set<NodeId> | null = null;
+    if (selectedLineageId) {
+      let curr = allNodes.get(selectedLineageId);
+      if (curr && curr.depth > 0) {
+        lineageIds = new Set<NodeId>();
+        while (curr && curr.depth > 0) {
+          lineageIds.add(curr.id);
+          curr = curr.parentId ? allNodes.get(curr.parentId) : undefined;
+        }
+      }
+    }
+
     // 1. Batch cubic Bezier curves & underlines by (color, lineWidth) into Path2D objects
-    const edgeBatches = new Map<string, { color: string; width: number; path: Path2D }>();
-    const taperedBatches = new Map<string, { color: string; path: Path2D }>();
+    const edgeBatches = new Map<
+      string,
+      { color: string; width: number; path: Path2D; highlightPath: Path2D | null }
+    >();
+    const taperedBatches = new Map<
+      string,
+      { color: string; path: Path2D; highlightPath: Path2D | null }
+    >();
     const drawnEdges = new Set<NodeId>();
 
     const getBatch = (color: string, width: number) => {
       const key = `${color}|${width}`;
       let batch = edgeBatches.get(key);
       if (!batch) {
-        batch = { color, width, path: new Path2D() };
+        batch = { color, width, path: new Path2D(), highlightPath: null };
         edgeBatches.set(key, batch);
       }
       return batch;
@@ -758,7 +795,7 @@ export class ThreeLayerRenderer {
     const getTaperedBatch = (color: string) => {
       let batch = taperedBatches.get(color);
       if (!batch) {
-        batch = { color, path: new Path2D() };
+        batch = { color, path: new Path2D(), highlightPath: null };
         taperedBatches.set(color, batch);
       }
       return batch;
@@ -768,6 +805,7 @@ export class ThreeLayerRenderer {
       if (drawnEdges.has(child.id)) return;
       drawnEdges.add(child.id);
       const e = computeEdgeEndpoints(parent, child, this.theme, posOverrides);
+      const isLineage = lineageIds !== null && lineageIds.has(child.id);
 
       if (this.edgeStyle === 'orthogonal') {
         const ortho = computeOrthogonalEdgeGeometry(e);
@@ -796,12 +834,20 @@ export class ThreeLayerRenderer {
             }
           }
           traceTaperedOrthogonalTrunk(batch.path, geom);
+          if (isLineage) {
+            if (!batch.highlightPath) batch.highlightPath = new Path2D();
+            traceTaperedOrthogonalTrunk(batch.highlightPath, geom);
+          }
           return;
         }
         const lineWidth =
           child.depth === 1 ? this.theme.edge.trunkWidth : this.theme.edge.branchWidth;
         const batch = getBatch(child.branchColor.main, lineWidth);
         traceOrthogonalEdge(batch.path, ortho);
+        if (isLineage) {
+          if (!batch.highlightPath) batch.highlightPath = new Path2D();
+          traceOrthogonalEdge(batch.highlightPath, ortho);
+        }
         return;
       }
 
@@ -830,6 +876,10 @@ export class ThreeLayerRenderer {
           }
         }
         traceTaperedTrunk(batch.path, geom);
+        if (isLineage) {
+          if (!batch.highlightPath) batch.highlightPath = new Path2D();
+          traceTaperedTrunk(batch.highlightPath, geom);
+        }
         return;
       }
 
@@ -838,6 +888,11 @@ export class ThreeLayerRenderer {
       const batch = getBatch(child.branchColor.main, lineWidth);
       batch.path.moveTo(e.startX, e.startY);
       batch.path.bezierCurveTo(e.cp1X, e.cp1Y, e.cp2X, e.cp2Y, e.endX, e.endY);
+      if (isLineage) {
+        if (!batch.highlightPath) batch.highlightPath = new Path2D();
+        batch.highlightPath.moveTo(e.startX, e.startY);
+        batch.highlightPath.bezierCurveTo(e.cp1X, e.cp1Y, e.cp2X, e.cp2Y, e.endX, e.endY);
+      }
     };
 
     for (let i = 0; i < visibleNodes.length; i++) {
@@ -862,22 +917,69 @@ export class ThreeLayerRenderer {
         const y = pos.y + node.height;
         batch.path.moveTo(pos.x, y);
         batch.path.lineTo(pos.x + node.width, y);
+        if (lineageIds !== null && lineageIds.has(node.id)) {
+          if (!batch.highlightPath) batch.highlightPath = new Path2D();
+          batch.highlightPath.moveTo(pos.x, y);
+          batch.highlightPath.lineTo(pos.x + node.width, y);
+        }
       }
     }
 
+    // Ensure any offscreen ancestor edge along the selected lineage crossing the viewport is drawn
+    if (lineageIds !== null) {
+      for (const id of lineageIds) {
+        if (drawnEdges.has(id)) continue;
+        const child = allNodes.get(id);
+        if (!child || !child.parentId) continue;
+        const parent = allNodes.get(child.parentId);
+        if (parent) addEdge(parent, child);
+      }
+    }
+
+    // Keep halo width proportional in world space when zooming in (zoom >= 1) so the
+    // translucent rim never shrinks or gets swallowed by the opaque core, while still
+    // compensating when zooming out (zoom < 1) so it stays legible.
+    const glowScale = 1 / Math.max(0.5, Math.min(1, zoom));
+    const taperedCoreExpand = 0.8;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
     for (const tb of taperedBatches.values()) {
+      if (tb.highlightPath) {
+        ctx.save();
+        ctx.strokeStyle = tb.color;
+        ctx.globalAlpha = 0.26;
+        ctx.lineWidth = taperedCoreExpand + 4.8 * glowScale;
+        ctx.stroke(tb.highlightPath);
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = taperedCoreExpand;
+        ctx.stroke(tb.highlightPath);
+        ctx.restore();
+        drawCalls += 2;
+      }
       ctx.fillStyle = tb.color;
       ctx.fill(tb.path);
       drawCalls++;
     }
 
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
     for (const batch of edgeBatches.values()) {
       ctx.strokeStyle = batch.color;
+      if (batch.highlightPath) {
+        ctx.save();
+        ctx.globalAlpha = 0.24;
+        ctx.lineWidth = this.theme.edge.ancestorHighlightWidth + 4.4 * glowScale;
+        ctx.stroke(batch.highlightPath);
+        ctx.restore();
+        drawCalls++;
+      }
       ctx.lineWidth = batch.width;
       ctx.stroke(batch.path);
       drawCalls++;
+      if (batch.highlightPath) {
+        ctx.lineWidth = this.theme.edge.ancestorHighlightWidth;
+        ctx.stroke(batch.highlightPath);
+        drawCalls++;
+      }
     }
 
     // 2. Render nodes (LOD simplified blocks at zoom < 0.3, full detail otherwise)
@@ -1168,46 +1270,9 @@ export class ThreeLayerRenderer {
     ctx.translate(camera.x, camera.y);
     ctx.scale(zoom, zoom);
 
-    // 1. Ancestor lineage path highlight (when a single node is selected)
-    if (state.selectedIds.size === 1) {
-      const [selectedId] = state.selectedIds;
-      let curr = allNodes.get(selectedId);
-      if (curr && curr.depth > 0) {
-        const lineagePath = new Path2D();
-        const highlightColor = curr.branchColor.main;
-        while (curr && curr.parentId) {
-          const parent = allNodes.get(curr.parentId);
-          if (!parent) break;
-          const e = computeEdgeEndpoints(parent, curr, this.theme, posOverrides);
-          if (this.edgeStyle === 'orthogonal') {
-            traceOrthogonalEdge(lineagePath, computeOrthogonalEdgeGeometry(e));
-          } else {
-            lineagePath.moveTo(e.startX, e.startY);
-            lineagePath.bezierCurveTo(e.cp1X, e.cp1Y, e.cp2X, e.cp2Y, e.endX, e.endY);
-          }
-          if (curr.style.shape === 'underline') {
-            const p = getNodePos(curr, posOverrides);
-            lineagePath.moveTo(p.x, p.y + curr.height);
-            lineagePath.lineTo(p.x + curr.width, p.y + curr.height);
-          }
-          curr = parent;
-        }
-        // Lightweight 2-pass soft glow (avoids expensive full-bbox GPU shadowBlur on pan)
-        ctx.save();
-        ctx.strokeStyle = highlightColor;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.globalAlpha = 0.22;
-        ctx.lineWidth = this.theme.edge.ancestorHighlightWidth + 4 / Math.max(0.5, zoom);
-        ctx.stroke(lineagePath);
-        ctx.globalAlpha = 1;
-        ctx.lineWidth = this.theme.edge.ancestorHighlightWidth;
-        ctx.stroke(lineagePath);
-        ctx.restore();
-      }
-    }
-
-    // 2. Hover ring & collapse button affordance
+    // 1. Hover ring & collapse button affordance
+    // (Selected ancestor lineage highlighting is rendered inside Layer 2 at each edge's exact
+    // natural z-order so sibling branch stacking and card occlusion remain strictly preserved.)
     if (state.hoveredId && !state.selectedIds.has(state.hoveredId) && !state.drag?.active) {
       const hovered = allNodes.get(state.hoveredId);
       if (hovered) {

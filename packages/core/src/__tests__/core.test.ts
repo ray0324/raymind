@@ -12,6 +12,7 @@ import {
   LayoutEngine,
   SpatialIndex,
   TextMeasurer,
+  ThreeLayerRenderer,
   computeOrthogonalEdgeGeometry,
   computeTaperedOrthogonalTrunkGeometry,
   computeTaperedTrunkGeometry,
@@ -284,6 +285,30 @@ describe('@mindmap/core', () => {
       // Valid closed SVG path
       const svgD = formatTaperedOrthogonalTrunkSvgPath(ribbon);
       expect(svgD).toMatch(/^M .+ Z$/);
+
+      // Consistent CCW winding (negative signed area) across all quadrants prevents nonzero self-cancellation in Solid theme
+      let signedArea2 = 0;
+      for (let i = 0; i < ribbon.points.length; i++) {
+        const a = ribbon.points[i];
+        const b = ribbon.points[(i + 1) % ribbon.points.length];
+        signedArea2 += a.x * b.y - b.x * a.y;
+      }
+      expect(signedArea2).toBeLessThan(0);
+    }
+
+    // Straight horizontal ribbons (left & right) also share the same CCW winding
+    for (const endX of [70, -70]) {
+      const s = computeTaperedOrthogonalTrunkGeometry(
+        computeOrthogonalEdgeGeometry({ startX: 0, startY: 50, endX, endY: 50 }),
+        XMIND_CLASSIC_THEME
+      );
+      let area2 = 0;
+      for (let i = 0; i < s.points.length; i++) {
+        const a = s.points[i];
+        const b = s.points[(i + 1) % s.points.length];
+        area2 += a.x * b.y - b.x * a.y;
+      }
+      expect(area2).toBeLessThan(0);
     }
   });
 
@@ -315,5 +340,162 @@ describe('@mindmap/core', () => {
     expect(grid.setVisible(true)).toBe(false);
     expect(grid.setVisible(false)).toBe(true);
     expect(grid.isVisible()).toBe(false);
+  });
+
+  it('Selected ancestor lineage highlight preserves original sibling edge z-order and stays behind node cards', () => {
+    const measurer = new TextMeasurer();
+    const layout = new LayoutEngine(CLASSIC_THEME, measurer, 'right').computeFullLayout({
+      rootId: 'root',
+      nodes: {
+        root: { id: 'root', parentId: null, text: 'Root', children: ['b0', 'b1', 'b2'] },
+        b0: { id: 'b0', parentId: 'root', text: 'Branch 0', children: [] },
+        b1: { id: 'b1', parentId: 'root', text: 'Branch 1', children: [] },
+        b2: { id: 'b2', parentId: 'root', text: 'Branch 2', children: [] },
+      },
+    });
+
+    const visibleNodes = Array.from(layout.nodes.values());
+    const rootColor = layout.nodes.get('root')!.style.backgroundColor;
+    const b1Color = layout.nodes.get('b1')!.branchColor.main;
+    const b2Color = layout.nodes.get('b2')!.branchColor.main;
+    expect(b1Color).not.toBe(b2Color);
+
+    const prevPath2D = globalThis.Path2D;
+    class MockPath2D {
+      public ops = 0;
+      moveTo() { this.ops++; }
+      lineTo() { this.ops++; }
+      bezierCurveTo() { this.ops++; }
+      quadraticCurveTo() { this.ops++; }
+      closePath() { this.ops++; }
+    }
+    (globalThis as unknown as { Path2D: typeof MockPath2D }).Path2D = MockPath2D;
+
+    try {
+      for (const edgeProfile of ['tapered', 'uniform'] as const) {
+        for (const zoom of [1, 4]) {
+          const events: Array<{
+            op: 'fill' | 'stroke';
+            color: string;
+            alpha: number;
+            lineWidth: number;
+            hasPath: boolean;
+          }> = [];
+          const ctxState = {
+            fillStyle: '',
+            strokeStyle: '',
+            globalAlpha: 1,
+            lineWidth: 1,
+            lineCap: 'butt',
+            lineJoin: 'miter',
+            font: '',
+            textBaseline: 'alphabetic',
+            shadowColor: '',
+            shadowBlur: 0,
+            shadowOffsetY: 0,
+          };
+          const stack: Array<typeof ctxState> = [];
+          const mockCtx = {
+            get fillStyle() { return ctxState.fillStyle; },
+            set fillStyle(v: string) { ctxState.fillStyle = v; },
+            get strokeStyle() { return ctxState.strokeStyle; },
+            set strokeStyle(v: string) { ctxState.strokeStyle = v; },
+            get globalAlpha() { return ctxState.globalAlpha; },
+            set globalAlpha(v: number) { ctxState.globalAlpha = v; },
+            get lineWidth() { return ctxState.lineWidth; },
+            set lineWidth(v: number) { ctxState.lineWidth = v; },
+            get lineCap() { return ctxState.lineCap; },
+            set lineCap(v: string) { ctxState.lineCap = v; },
+            get lineJoin() { return ctxState.lineJoin; },
+            set lineJoin(v: string) { ctxState.lineJoin = v; },
+            get font() { return ctxState.font; },
+            set font(v: string) { ctxState.font = v; },
+            get textBaseline() { return ctxState.textBaseline; },
+            set textBaseline(v: string) { ctxState.textBaseline = v; },
+            get shadowColor() { return ctxState.shadowColor; },
+            set shadowColor(v: string) { ctxState.shadowColor = v; },
+            get shadowBlur() { return ctxState.shadowBlur; },
+            set shadowBlur(v: number) { ctxState.shadowBlur = v; },
+            get shadowOffsetY() { return ctxState.shadowOffsetY; },
+            set shadowOffsetY(v: number) { ctxState.shadowOffsetY = v; },
+            save() { stack.push({ ...ctxState }); },
+            restore() { Object.assign(ctxState, stack.pop()); },
+            beginPath() {},
+            moveTo() {},
+            lineTo() {},
+            arcTo() {},
+            quadraticCurveTo() {},
+            closePath() {},
+            fillRect() {},
+            fillText() {},
+            measureText() { return { width: 20 }; },
+            fill(path?: unknown) {
+              events.push({
+                op: 'fill',
+                color: ctxState.fillStyle,
+                alpha: ctxState.globalAlpha,
+                lineWidth: ctxState.lineWidth,
+                hasPath: Boolean(path),
+              });
+            },
+            stroke(path?: unknown) {
+              events.push({
+                op: 'stroke',
+                color: ctxState.strokeStyle,
+                alpha: ctxState.globalAlpha,
+                lineWidth: ctxState.lineWidth,
+                hasPath: Boolean(path),
+              });
+            },
+          } as unknown as CanvasRenderingContext2D;
+
+          const rendererStub = Object.create(ThreeLayerRenderer.prototype) as ThreeLayerRenderer;
+          Object.assign(rendererStub as unknown as Record<string, unknown>, {
+            theme: CLASSIC_THEME,
+            edgeStyle: 'curve',
+            edgeProfile,
+            taperedCurveCache: new WeakMap(),
+            taperedOrthoCache: new WeakMap(),
+            tagWidthCache: new Map(),
+          });
+
+          rendererStub.renderSceneToContext(
+            mockCtx,
+            visibleNodes,
+            layout.nodes,
+            null,
+            null,
+            false,
+            zoom,
+            false,
+            'b1'
+          );
+
+          // Selected b1 highlight (translucent glow stroke) must paint strictly BEFORE later sibling b2's edge
+          // and strictly BEFORE the root node card fill, with a visible translucent rim even at 4x zoom.
+          const b1HighlightIdx = events.findIndex(
+            (ev) => ev.op === 'stroke' && ev.hasPath && ev.color === b1Color && ev.alpha < 1
+          );
+          const b1OpaqueStroke = events.find(
+            (ev) => ev.op === 'stroke' && ev.hasPath && ev.color === b1Color && ev.alpha === 1
+          );
+          const b2EdgeOp = edgeProfile === 'tapered' ? 'fill' : 'stroke';
+          const b2EdgeIdx = events.findIndex(
+            (ev) => ev.op === b2EdgeOp && ev.hasPath && ev.color === b2Color && ev.alpha === 1
+          );
+          const rootCardFillIdx = events.findIndex(
+            (ev) => ev.op === 'fill' && !ev.hasPath && ev.color === rootColor
+          );
+
+          expect(b1HighlightIdx).toBeGreaterThanOrEqual(0);
+          expect(b1OpaqueStroke).toBeDefined();
+          expect(events[b1HighlightIdx].lineWidth - b1OpaqueStroke!.lineWidth).toBeGreaterThanOrEqual(4);
+          expect(b2EdgeIdx).toBeGreaterThan(b1HighlightIdx);
+          expect(rootCardFillIdx).toBeGreaterThan(b2EdgeIdx);
+        }
+      }
+    } finally {
+      (globalThis as unknown as { Path2D: typeof Path2D }).Path2D = prevPath2D;
+    }
   });
 });
