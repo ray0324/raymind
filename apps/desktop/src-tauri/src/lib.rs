@@ -74,6 +74,47 @@ fn percent_decode_utf8(input: &str) -> Result<String, String> {
     String::from_utf8(out).map_err(|e| format!("Invalid UTF-8 path header: {e}"))
 }
 
+fn base64_val(b: u8) -> Option<u8> {
+    match b {
+        b'A'..=b'Z' => Some(b - b'A'),
+        b'a'..=b'z' => Some(b - b'a' + 26),
+        b'0'..=b'9' => Some(b - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
+}
+
+fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    let max_b64_len = (MAX_WRITE_FILE_BYTES / 3 + 1) * 4;
+    if input.len() > max_b64_len {
+        return Err(format!(
+            "Export payload exceeds maximum supported size ({} MB)",
+            MAX_WRITE_FILE_BYTES / (1024 * 1024)
+        ));
+    }
+    let mut out = Vec::with_capacity((input.len() / 4) * 3);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+
+    for &b in input.as_bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'=' {
+            break;
+        }
+        let val = base64_val(b).ok_or_else(|| "Invalid base64 character in payload".to_string())?;
+        buf = (buf << 6) | u32::from(val);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    Ok(out)
+}
+
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -82,12 +123,8 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         }
     }
 
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("raymind");
     let seq = ATOMIC_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp_name = format!(".{file_name}.{}.{seq}.tmp", std::process::id());
+    let tmp_name = format!("~raymind-{}-{seq}.tmp", std::process::id());
     let tmp_path = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.join(tmp_name),
         _ => PathBuf::from(tmp_name),
@@ -95,21 +132,30 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
     if let Err(e) = fs::write(&tmp_path, bytes) {
         let _ = fs::remove_file(&tmp_path);
-        return Err(format!("Failed to write temporary file: {e}"));
+        // Fall back to direct write if creating a sibling temp file is restricted
+        return fs::write(path, bytes)
+            .map_err(|direct_err| format!("Failed to write file {}: {direct_err} (temp write failed: {e})", path.display()));
     }
 
     if let Err(first_err) = fs::rename(&tmp_path, path) {
-        // On Windows, fs::rename fails if the destination file already exists.
+        // On Windows, fs::rename fails when destination exists or antivirus/OneDrive briefly locks the file.
         #[cfg(target_os = "windows")]
         {
-            if path.exists() {
-                let _ = fs::remove_file(path);
+            for _ in 0..3 {
+                if path.exists() {
+                    let _ = fs::remove_file(path);
+                }
                 if fs::rename(&tmp_path, path).is_ok() {
                     return Ok(());
                 }
+                std::thread::sleep(std::time::Duration::from_millis(25));
             }
         }
         let _ = fs::remove_file(&tmp_path);
+        // Final fallback: direct write to target path (avoids failing user export due to temp rename policy)
+        if fs::write(path, bytes).is_ok() {
+            return Ok(());
+        }
         return Err(format!(
             "Failed to commit file {}: {first_err}",
             path.display()
@@ -117,6 +163,20 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     }
 
     Ok(())
+}
+
+fn validate_and_write_mindmap_file(path: &str, bytes: &[u8]) -> Result<(), String> {
+    let p = Path::new(path);
+    if !has_allowed_extension(p, ALLOWED_WRITE_EXTS) {
+        return Err(format!("Unsupported export extension: {path}"));
+    }
+    if bytes.len() > MAX_WRITE_FILE_BYTES {
+        return Err(format!(
+            "Export payload exceeds maximum supported size ({} MB)",
+            MAX_WRITE_FILE_BYTES / (1024 * 1024)
+        ));
+    }
+    atomic_write(p, bytes)
 }
 
 fn draft_file_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
@@ -152,27 +212,54 @@ fn read_mindmap_file(path: String) -> Result<Response, String> {
 
 #[tauri::command]
 fn write_mindmap_file(request: Request<'_>) -> Result<(), String> {
-    let encoded_path = request
-        .headers()
-        .get("x-file-path")
-        .and_then(|v| v.to_str().ok())
-        .ok_or_else(|| "Missing x-file-path header".to_string())?;
-    let path = percent_decode_utf8(encoded_path)?;
-    let p = Path::new(&path);
-    if !has_allowed_extension(p, ALLOWED_WRITE_EXTS) {
-        return Err(format!("Unsupported export extension: {path}"));
+    match request.body() {
+        InvokeBody::Raw(bytes) => {
+            let encoded_path = request
+                .headers()
+                .get("x-file-path")
+                .and_then(|v| v.to_str().ok())
+                .ok_or_else(|| "Missing x-file-path header".to_string())?;
+            let path = percent_decode_utf8(encoded_path)?;
+            validate_and_write_mindmap_file(&path, bytes)
+        }
+        InvokeBody::Json(val) => {
+            // Graceful fallback if Tauri IPC fell back to JSON/postMessage transport
+            if let Some(arr) = val.as_array() {
+                let encoded_path = request
+                    .headers()
+                    .get("x-file-path")
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or_else(|| "Missing x-file-path header".to_string())?;
+                let path = percent_decode_utf8(encoded_path)?;
+                let mut bytes = Vec::with_capacity(arr.len());
+                for item in arr {
+                    let b = item
+                        .as_u64()
+                        .and_then(|n| u8::try_from(n).ok())
+                        .ok_or_else(|| "Invalid byte value in JSON payload".to_string())?;
+                    bytes.push(b);
+                }
+                return validate_and_write_mindmap_file(&path, &bytes);
+            }
+            if let Some(obj) = val.as_object() {
+                let path = obj
+                    .get("path")
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| "Missing path in JSON payload".to_string())?;
+                if let Some(b64) = obj.get("dataBase64").and_then(|v| v.as_str()) {
+                    let bytes = decode_base64(b64)?;
+                    return validate_and_write_mindmap_file(path, &bytes);
+                }
+            }
+            Err("Expected raw binary request body".to_string())
+        }
     }
+}
 
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err("Expected raw binary request body".to_string());
-    };
-    if bytes.len() > MAX_WRITE_FILE_BYTES {
-        return Err(format!(
-            "Export payload exceeds maximum supported size ({} MB)",
-            MAX_WRITE_FILE_BYTES / (1024 * 1024)
-        ));
-    }
-    atomic_write(p, bytes)
+#[tauri::command]
+fn write_mindmap_file_base64(path: String, data_base64: String) -> Result<(), String> {
+    let bytes = decode_base64(&data_base64)?;
+    validate_and_write_mindmap_file(&path, &bytes)
 }
 
 #[tauri::command]
@@ -374,6 +461,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_mindmap_file,
             write_mindmap_file,
+            write_mindmap_file_base64,
             load_draft_document,
             save_draft_document,
             take_pending_open_file,
@@ -453,6 +541,18 @@ mod tests {
         );
         assert!(percent_decode_utf8("%ZZ").is_err());
         assert!(percent_decode_utf8("abc%2").is_err());
+    }
+
+    #[test]
+    fn decodes_base64_payloads() {
+        assert_eq!(decode_base64("").unwrap(), Vec::<u8>::new());
+        assert_eq!(decode_base64("SGVsbG8=").unwrap(), b"Hello");
+        assert_eq!(decode_base64("UmF5TWluZA==").unwrap(), b"RayMind");
+        assert_eq!(
+            decode_base64("5oCd57u05a+85Zu+").unwrap(),
+            "思维导图".as_bytes()
+        );
+        assert!(decode_base64("!!!invalid!!!").is_err());
     }
 
     #[test]

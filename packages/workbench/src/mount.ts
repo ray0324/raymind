@@ -942,6 +942,8 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   };
 
   const exportFile = async (format: ExportFormat): Promise<void> => {
+    if (fileDialogOpen) return;
+    fileDialogOpen = true;
     flushPendingEdits();
     const rootTitle = sanitizeFilename(doc.getNode(doc.getTree().rootId)?.text ?? '');
 
@@ -991,6 +993,8 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
       }
     } catch (err) {
       showToast(`导出失败：${err instanceof Error ? err.message : String(err)}`, 'error', 3200);
+    } finally {
+      fileDialogOpen = false;
     }
   };
 

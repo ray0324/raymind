@@ -10,6 +10,7 @@ import type {
   WindowPresentationMode,
 } from '@raymind/platform';
 import { invoke } from '@tauri-apps/api/core';
+import { documentDir, downloadDir, join } from '@tauri-apps/api/path';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { readText as readClipboardText, writeText as writeClipboardText } from '@tauri-apps/plugin-clipboard-manager';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
@@ -17,6 +18,47 @@ import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialo
 function extractBasename(filePath: string): string {
   const parts = filePath.split(/[\\/]/);
   return parts[parts.length - 1] || filePath;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const CHUNK_SIZE = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+    const chunk = bytes.subarray(i, Math.min(i + CHUNK_SIZE, bytes.length));
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+function ensureSaveExtension(chosenPath: string, filters?: readonly FileFilter[]): string {
+  if (!filters || filters.length === 0) return chosenPath;
+  const allExts = filters.flatMap((f) => f.extensions).filter(Boolean);
+  if (allExts.length === 0) return chosenPath;
+
+  const lower = chosenPath.toLowerCase();
+  if (allExts.some((ext) => lower.endsWith(`.${ext.toLowerCase()}`))) {
+    return chosenPath;
+  }
+  return `${chosenPath}.${allExts[0]}`;
+}
+
+async function resolveDefaultSavePath(filename: string): Promise<string> {
+  // Windows & Linux native save dialogs work most reliably with a full OS-formatted path
+  // (existing directory + filename) rather than a bare relative filename.
+  if (/[\\/]/.test(filename)) return filename;
+  try {
+    const dir = await downloadDir();
+    if (dir) return await join(dir, filename);
+  } catch {
+    // Fallback to Documents directory
+  }
+  try {
+    const dir = await documentDir();
+    if (dir) return await join(dir, filename);
+  } catch {
+    // Fallback to bare filename
+  }
+  return filename;
 }
 
 function createTauriClipboard(): ClipboardAdapter {
@@ -65,8 +107,8 @@ export function createTauriPlatformHost(): PlatformHost {
 
   const makeOpenedFileFromPath = (path: string): OpenedFileResult => {
     const readBytes = async (): Promise<Uint8Array> => {
-      const raw = await invoke<ArrayBuffer>('read_mindmap_file', { path });
-      return new Uint8Array(raw);
+      const raw = await invoke<ArrayBuffer | number[]>('read_mindmap_file', { path });
+      return raw instanceof Uint8Array ? raw : new Uint8Array(raw);
     };
     return {
       name: extractBasename(path),
@@ -77,11 +119,30 @@ export function createTauriPlatformHost(): PlatformHost {
   };
 
   const writeRawFile = async (path: string, bytes: Uint8Array): Promise<void> => {
-    await invoke('write_mindmap_file', bytes, {
-      headers: {
-        'x-file-path': encodeURIComponent(path),
-      },
-    });
+    try {
+      await invoke('write_mindmap_file', bytes, {
+        headers: {
+          'x-file-path': encodeURIComponent(path),
+        },
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      // Surface genuine filesystem / validation errors directly; fall back to headerless
+      // base64 JSON IPC if custom-protocol raw binary transport failed (e.g. proxy / postMessage).
+      if (
+        msg.includes('Unsupported export extension') ||
+        msg.includes('exceeds maximum supported size') ||
+        msg.includes('Failed to create target directory') ||
+        msg.includes('Failed to write file') ||
+        msg.includes('Failed to commit file')
+      ) {
+        throw err;
+      }
+      await invoke('write_mindmap_file_base64', {
+        path,
+        dataBase64: bytesToBase64(bytes),
+      });
+    }
   };
 
   const saveDocumentSnapshot = async (doc: StoredDocumentSnapshot): Promise<boolean> => {
@@ -177,15 +238,17 @@ export function createTauriPlatformHost(): PlatformHost {
       _mime: string,
       filters?: readonly FileFilter[]
     ): Promise<boolean> {
+      const defaultPath = await resolveDefaultSavePath(filename);
       const chosen = await saveDialog({
-        defaultPath: filename,
+        defaultPath,
         filters: filters?.map((f) => ({
           name: f.name,
           extensions: [...f.extensions],
         })),
       });
       if (!chosen) return false;
-      await writeRawFile(chosen, new TextEncoder().encode(content));
+      const finalPath = ensureSaveExtension(chosen, filters);
+      await writeRawFile(finalPath, new TextEncoder().encode(content));
       return true;
     },
 
@@ -195,16 +258,19 @@ export function createTauriPlatformHost(): PlatformHost {
       existingPath?: string | null,
       filters?: readonly FileFilter[]
     ): Promise<string | null> {
-      const targetPath =
-        existingPath ??
-        (await saveDialog({
-          defaultPath: defaultFilename,
+      let targetPath = existingPath ?? null;
+      if (!targetPath) {
+        const defaultPath = await resolveDefaultSavePath(defaultFilename);
+        const chosen = await saveDialog({
+          defaultPath,
           filters: filters?.map((f) => ({
             name: f.name,
             extensions: [...f.extensions],
           })),
-        }));
-      if (!targetPath) return null;
+        });
+        if (!chosen) return null;
+        targetPath = ensureSaveExtension(chosen, filters);
+      }
       await writeRawFile(targetPath, new TextEncoder().encode(content));
       return targetPath;
     },
@@ -215,15 +281,17 @@ export function createTauriPlatformHost(): PlatformHost {
       _mime: string,
       filters?: readonly FileFilter[]
     ): Promise<boolean> {
+      const defaultPath = await resolveDefaultSavePath(filename);
       const chosen = await saveDialog({
-        defaultPath: filename,
+        defaultPath,
         filters: filters?.map((f) => ({
           name: f.name,
           extensions: [...f.extensions],
         })),
       });
       if (!chosen) return false;
-      await writeRawFile(chosen, bytes);
+      const finalPath = ensureSaveExtension(chosen, filters);
+      await writeRawFile(finalPath, bytes);
       return true;
     },
 
