@@ -7,7 +7,6 @@ import type {
   PlatformCapabilities,
   PlatformHost,
   StoredDocumentSnapshot,
-  WindowPresentationMode,
 } from '@raymind/platform';
 import { invoke } from '@tauri-apps/api/core';
 import { documentDir, downloadDir, join } from '@tauri-apps/api/path';
@@ -95,7 +94,6 @@ export function createTauriPlatformHost(): PlatformHost {
   const clipboard = createTauriClipboard();
   const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
-  let hasExpandedToEditor = false;
 
   const capabilities: PlatformCapabilities = {
     kind: 'desktop',
@@ -300,16 +298,6 @@ export function createTauriPlatformHost(): PlatformHost {
         title === 'RayMind' ? 'RayMind' : dirty ? `● ${title} — RayMind` : `${title} — RayMind`;
       document.title = formatted;
       void getCurrentWindow().setTitle(formatted).catch(() => {});
-    },
-
-    async setWindowMode(mode: WindowPresentationMode): Promise<void> {
-      if (mode !== 'editor' || hasExpandedToEditor) return;
-      hasExpandedToEditor = true;
-      try {
-        await invoke('set_window_mode', { mode: 'editor' });
-      } catch {
-        // Ignore window resize errors
-      }
     },
   };
 }

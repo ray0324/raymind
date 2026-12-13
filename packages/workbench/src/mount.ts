@@ -1149,24 +1149,11 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     syncMinimapVisibility();
     syncWindowTitle(dirty);
 
-    const expandResult = host.setWindowMode?.('editor');
-    const refitAfterEnter = () => {
-      if (firstEnter) {
-        engine.fitView(false);
-      }
-      if (viewMode === 'mindmap') {
-        engine.container.focus({ preventScroll: true });
-      }
-    };
-
-    if (expandResult && typeof (expandResult as Promise<void>).then === 'function') {
-      void (expandResult as Promise<void>).finally(() => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(refitAfterEnter);
-        });
-      });
-    } else {
-      refitAfterEnter();
+    if (firstEnter) {
+      engine.fitView(false);
+    }
+    if (viewMode === 'mindmap') {
+      engine.container.focus({ preventScroll: true });
     }
   };
 
@@ -1182,16 +1169,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     nodePopover.setSuppressed(false);
     syncMinimapVisibility();
     syncWindowTitle(false);
-    const expandResult = host.setWindowMode?.('editor');
-    if (expandResult && typeof (expandResult as Promise<void>).then === 'function') {
-      void (expandResult as Promise<void>).finally(() => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => engine.fitView(false));
-        });
-      });
-    } else {
-      engine.fitView(false);
-    }
+    engine.fitView(false);
   } else {
     container.classList.add('welcome-active');
     engine.setInputSuspended(true);
@@ -1199,7 +1177,6 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     syncMinimapVisibility();
     syncWelcomeResumeCard();
     syncWindowTitle(false);
-    void host.setWindowMode?.('welcome');
   }
 
   const handleFlushBeforeUnload = () => {
