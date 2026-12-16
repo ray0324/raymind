@@ -1,6 +1,6 @@
 [package]
 name = "raymind-desktop"
-version = "0.1.2"
+version = "0.2.0"
 description = "RayMind — High-Performance Infinite Canvas Mindmap Desktop Client"
 authors = ["RayMind"]
 edition = "2021"
