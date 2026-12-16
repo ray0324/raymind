@@ -2,7 +2,7 @@ import type { ContextMenuEventPayload, MindmapEngine } from '@raymind/core';
 import type { MindmapDocument } from '@raymind/store';
 import { showToast } from './toast';
 
-interface MenuItemDef {
+export interface ContextMenuItemDef {
   type?: 'item' | 'divider';
   label?: string;
   shortcut?: string;
@@ -17,8 +17,25 @@ export interface ContextMenuCallbacks {
   onVisibilityChange?: (open: boolean) => void;
 }
 
+export function getPlatformShortcutLabels(): {
+  mod: string;
+  shift: string;
+  alt: string;
+  backspace: string;
+} {
+  const isMac =
+    typeof navigator !== 'undefined' &&
+    /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+  return {
+    mod: isMac ? '⌘' : 'Ctrl+',
+    shift: isMac ? '⇧' : 'Shift+',
+    alt: isMac ? '⌥' : 'Alt+',
+    backspace: isMac ? '⌫' : 'Del',
+  };
+}
+
 /**
- * Native theme-aware right-click context menu for both nodes and blank canvas.
+ * Native theme-aware right-click context menu shared across Mindmap Canvas and Outliner Mode.
  * Automatically clamps inside viewport edges and dismisses on blur/scroll/Escape.
  */
 export class ContextMenuController {
@@ -28,6 +45,7 @@ export class ContextMenuController {
   private readonly callbacks: ContextMenuCallbacks;
   private open = false;
   private openedAt = 0;
+  private activeOnClose: (() => void) | null = null;
   private readonly unsubscribeContextMenu: () => void;
 
   constructor(engine: MindmapEngine, doc: MindmapDocument, callbacks: ContextMenuCallbacks) {
@@ -53,11 +71,54 @@ export class ContextMenuController {
     return this.open;
   }
 
+  public openCustom(
+    clientX: number,
+    clientY: number,
+    items: ContextMenuItemDef[],
+    onClose?: () => void
+  ): void {
+    if (this.activeOnClose) {
+      const prevClose = this.activeOnClose;
+      this.activeOnClose = null;
+      prevClose();
+    }
+
+    this.renderItems(items);
+    this.menuEl.classList.remove('hidden');
+    this.menuEl.scrollTop = 0;
+    this.open = true;
+    this.openedAt = performance.now();
+    this.activeOnClose = onClose ?? null;
+    this.callbacks.onVisibilityChange?.(true);
+
+    // Measure after reveal and clamp cleanly inside viewport
+    const pad = 10;
+    const mw = this.menuEl.offsetWidth || 224;
+    const mh = this.menuEl.offsetHeight || 280;
+    const x = Math.max(pad, Math.min(window.innerWidth - mw - pad, clientX));
+    const y = Math.max(pad, Math.min(window.innerHeight - mh - pad, clientY));
+    this.menuEl.style.left = `${Math.round(x)}px`;
+    this.menuEl.style.top = `${Math.round(y)}px`;
+  }
+
   public close(): void {
     if (!this.open) return;
     this.open = false;
     this.menuEl.classList.add('hidden');
+    const onClose = this.activeOnClose;
+    this.activeOnClose = null;
+    onClose?.();
     this.callbacks.onVisibilityChange?.(false);
+  }
+
+  /**
+   * Dismisses the menu on external container scrolling after the trackpad two-finger-tap
+   * micro-scroll grace window (260ms) has elapsed.
+   */
+  public closeIfSettled(): void {
+    if (!this.open) return;
+    if (performance.now() - this.openedAt < 260) return;
+    this.close();
   }
 
   private handleOpen = (payload: ContextMenuEventPayload): void => {
@@ -65,24 +126,11 @@ export class ContextMenuController {
       payload.kind === 'node' && payload.nodeId
         ? this.buildNodeMenuItems(payload)
         : this.buildCanvasMenuItems();
-
-    this.renderItems(items);
-    this.menuEl.classList.remove('hidden');
-    this.open = true;
-    this.openedAt = performance.now();
-    this.callbacks.onVisibilityChange?.(true);
-
-    // Measure after reveal and clamp cleanly inside viewport
-    const pad = 10;
-    const mw = this.menuEl.offsetWidth || 220;
-    const mh = this.menuEl.offsetHeight || 280;
-    const x = Math.max(pad, Math.min(window.innerWidth - mw - pad, payload.clientX));
-    const y = Math.max(pad, Math.min(window.innerHeight - mh - pad, payload.clientY));
-    this.menuEl.style.left = `${x}px`;
-    this.menuEl.style.top = `${y}px`;
+    this.openCustom(payload.clientX, payload.clientY, items);
   };
 
-  private buildNodeMenuItems(payload: ContextMenuEventPayload): MenuItemDef[] {
+  private buildNodeMenuItems(payload: ContextMenuEventPayload): ContextMenuItemDef[] {
+    const { mod, shift, backspace } = getPlatformShortcutLabels();
     const nodeId = payload.nodeId!;
     const node = this.doc.getNode(nodeId);
     const rootId = this.doc.getTree().rootId;
@@ -92,7 +140,7 @@ export class ContextMenuController {
     const hasChildren = Boolean(node && node.children.length > 0);
     const isCollapsed = Boolean(node?.collapsed);
 
-    const items: MenuItemDef[] = [
+    const items: ContextMenuItemDef[] = [
       {
         label: '编辑节点',
         shortcut: 'Space',
@@ -111,20 +159,20 @@ export class ContextMenuController {
       },
       {
         label: '上方插入同级',
-        shortcut: '⇧Enter',
+        shortcut: `${shift}Enter`,
         disabled: isRoot,
         onSelect: () => this.engine.addSiblingToSelected('before'),
       },
       {
         label: '插入父节点',
-        shortcut: '⇧Tab',
+        shortcut: `${shift}Tab`,
         disabled: isRoot,
         onSelect: () => this.engine.insertParentForSelected(),
       },
       { type: 'divider' },
       {
         label: '剪切',
-        shortcut: '⌘X',
+        shortcut: `${mod}X`,
         disabled: isRoot,
         onSelect: () => {
           void this.engine.cutSelectedToClipboard().then((ok) => {
@@ -134,7 +182,7 @@ export class ContextMenuController {
       },
       {
         label: '复制',
-        shortcut: '⌘C',
+        shortcut: `${mod}C`,
         onSelect: () => {
           void this.engine.copySelectedToClipboard().then((ok) => {
             if (ok) showToast('已复制大纲文本');
@@ -143,7 +191,7 @@ export class ContextMenuController {
       },
       {
         label: '粘贴为子节点',
-        shortcut: '⌘V',
+        shortcut: `${mod}V`,
         onSelect: () => {
           void this.engine.pasteFromClipboard(nodeId).then((ok) => {
             if (ok) showToast('已粘贴为子节点');
@@ -174,7 +222,7 @@ export class ContextMenuController {
       if (!isRoot) {
         items.push({
           label: isCollapsed ? '展开当前节点' : '折叠当前节点',
-          shortcut: '⌘/',
+          shortcut: `${mod}/`,
           onSelect: () => this.doc.toggleCollapse(nodeId),
         });
       }
@@ -206,7 +254,7 @@ export class ContextMenuController {
     const deletableCount = selectedIds.filter((id) => id !== rootId).length;
     items.push({
       label: deletableCount > 1 ? `删除选中的 ${deletableCount} 个节点` : '删除节点',
-      shortcut: '⌫',
+      shortcut: backspace,
       danger: true,
       disabled: deletableCount === 0,
       onSelect: () => this.engine.deleteSelected(),
@@ -215,12 +263,13 @@ export class ContextMenuController {
     return items;
   }
 
-  private buildCanvasMenuItems(): MenuItemDef[] {
+  private buildCanvasMenuItems(): ContextMenuItemDef[] {
+    const { mod, shift } = getPlatformShortcutLabels();
     const rootId = this.doc.getTree().rootId;
     return [
       {
         label: '粘贴到根节点',
-        shortcut: '⌘V',
+        shortcut: `${mod}V`,
         onSelect: () => {
           void this.engine.pasteFromClipboard(rootId).then((ok) => {
             if (ok) showToast('已粘贴到根节点');
@@ -239,7 +288,7 @@ export class ContextMenuController {
       },
       {
         label: '适应画布居中',
-        shortcut: '⌘0',
+        shortcut: `${mod}0`,
         onSelect: () => this.engine.fitView(true),
       },
       {
@@ -249,13 +298,13 @@ export class ContextMenuController {
       { type: 'divider' },
       {
         label: '撤销',
-        shortcut: '⌘Z',
+        shortcut: `${mod}Z`,
         disabled: !this.doc.canUndo(),
         onSelect: () => this.doc.undo(),
       },
       {
         label: '重做',
-        shortcut: '⌘⇧Z',
+        shortcut: `${mod}${shift}Z`,
         disabled: !this.doc.canRedo(),
         onSelect: () => this.doc.redo(),
       },
@@ -270,13 +319,13 @@ export class ContextMenuController {
       },
       {
         label: '切换到大纲模式',
-        shortcut: '⌘\\',
+        shortcut: `${mod}\\`,
         onSelect: () => this.callbacks.onToggleOutline(),
       },
     ];
   }
 
-  private renderItems(items: MenuItemDef[]): void {
+  private renderItems(items: ContextMenuItemDef[]): void {
     this.menuEl.innerHTML = '';
     const frag = document.createDocumentFragment();
 
@@ -329,6 +378,8 @@ export class ContextMenuController {
 
   private handleWheelDismiss = (e: WheelEvent): void => {
     if (!this.open) return;
+    // Allow scrolling inside the context menu itself when viewport height is tight
+    if (this.menuEl.contains(e.target as Node)) return;
     // Ignore macOS trackpad two-finger tap lift micro-wheel events right after opening
     if (performance.now() - this.openedAt < 260) return;
     if (Math.abs(e.deltaX) + Math.abs(e.deltaY) < 8) return;
@@ -347,6 +398,7 @@ export class ContextMenuController {
   };
 
   public destroy(): void {
+    this.close();
     this.unsubscribeContextMenu();
     window.removeEventListener('pointerdown', this.handleOutsidePointerDown);
     window.removeEventListener('wheel', this.handleWheelDismiss);

@@ -5,6 +5,7 @@ export * from './welcome-templates';
 export * from './format-utils';
 export * from './topbar-menus';
 export * from './context-menu';
+export * from './outline-context-menu';
 export * from './node-popover';
 export * from './outline-view';
 export * from './minimap';

@@ -38,7 +38,8 @@ import {
 } from './format-utils';
 import { MinimapController } from './minimap';
 import { NodePopoverController } from './node-popover';
-import { OutlineViewController } from './outline-view';
+import { buildOutlineBlankMenuItems, buildOutlineNodeMenuItems } from './outline-context-menu';
+import { OutlineViewController, type OutlineContextMenuPayload } from './outline-view';
 import { createWorkbenchMarkup } from './template';
 import { showToast } from './toast';
 import { TopbarMenusController } from './topbar-menus';
@@ -386,7 +387,16 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
   syncGridButtonUI(engine.getShowGrid());
 
   const minimap = new MinimapController(minimapCanvas, engine, false);
-  const outline = new OutlineViewController(outlinePanel, outlineBody, doc, engine);
+  const outline = new OutlineViewController(outlinePanel, outlineBody, doc, engine, {
+    onContextMenu: (payload) => handleOutlineContextMenu(payload),
+    onBeforeOpenPopover: () => {
+      closeMenus();
+      contextMenu.close();
+    },
+    onScroll: () => {
+      contextMenu.closeIfSettled();
+    },
+  });
   const nodePopover = new NodePopoverController(engine, doc);
 
   let currentFilePath: string | null = null;
@@ -1060,7 +1070,7 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
     });
   }
 
-  // Right-click context menu (auto-suppresses floating bubble while menu is open)
+  // Right-click context menu (shared between Mindmap Canvas and Outline Mode)
   const contextMenu = new ContextMenuController(engine, doc, {
     onToggleOutline: () => toggleOutline(),
     onOpenPopoverPanel: (panel) => nodePopover.openSubPanel(panel),
@@ -1069,6 +1079,210 @@ export async function mountWorkbench(options: MountWorkbenchOptions): Promise<Wo
       nodePopover.setSuppressed(welcomeVisible || viewMode === 'outline' || contextMenuOpen);
     },
   });
+
+  const writePlainTextToClipboard = async (text: string): Promise<boolean> => {
+    try {
+      await host.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const readPlainTextFromClipboard = async (): Promise<string> => {
+    try {
+      return (await host.clipboard.readText()) ?? '';
+    } catch {
+      return '';
+    }
+  };
+
+  const handleOutlineContextMenu = (payload: OutlineContextMenuPayload): void => {
+    if (welcomeVisible) return;
+    closeMenus();
+
+    if (payload.kind === 'blank') {
+      const rootId = doc.getTree().rootId;
+      const rootNode = doc.getNode(rootId);
+      const hasBranches = Boolean(rootNode && rootNode.children.length > 0);
+      outline.setContextTarget(null);
+
+      const items = buildOutlineBlankMenuItems({
+        hasBranches,
+        canUndo: doc.canUndo(),
+        canRedo: doc.canRedo(),
+        onAddTopBranch: () => {
+          outline.addChildAndFocus(rootId);
+        },
+        onPasteToRoot: () => {
+          outline.flushPendingEdit();
+          void engine.pasteSubtreeFromClipboard(rootId, false).then((ids) => {
+            if (ids.length > 0) {
+              outline.focusNode(ids[0], false);
+              showToast('已粘贴到根节点');
+            } else {
+              showToast('剪贴板为空或无法读取', 'error');
+            }
+          });
+        },
+        onExpandAll: () => {
+          outline.flushPendingEdit();
+          doc.setSubtreeCollapsed(rootId, false);
+        },
+        onCollapseAll: () => {
+          outline.flushPendingEdit();
+          doc.setSubtreeCollapsed(rootId, true);
+        },
+        onUndo: () => {
+          outline.flushPendingEdit();
+          doc.undo();
+        },
+        onRedo: () => {
+          outline.flushPendingEdit();
+          doc.redo();
+        },
+        onSwitchToMindmap: () => {
+          setViewMode('mindmap');
+        },
+      });
+
+      contextMenu.openCustom(payload.clientX, payload.clientY, items);
+      return;
+    }
+
+    const { nodeId, clientX, clientY, textSelection } = payload;
+    const tree = doc.getTree();
+    const node = doc.getNode(nodeId);
+    if (!node) return;
+
+    const isRoot = nodeId === tree.rootId;
+    const parent = node.parentId ? doc.getNode(node.parentId) : undefined;
+    const siblingIndex = parent ? parent.children.indexOf(nodeId) : -1;
+    const siblingCount = parent ? parent.children.length : 0;
+    const hasChildren = node.children.length > 0;
+
+    const canIndent = !isRoot && siblingIndex > 0;
+    const canOutdent = !isRoot && Boolean(parent && parent.parentId !== null);
+    const canMoveUp = !isRoot && siblingIndex > 0;
+    const canMoveDown = !isRoot && siblingIndex >= 0 && siblingIndex < siblingCount - 1;
+
+    const items = buildOutlineNodeMenuItems({
+      isRoot,
+      hasChildren,
+      isCollapsed: Boolean(node.collapsed),
+      canIndent,
+      canOutdent,
+      canMoveUp,
+      canMoveDown,
+      textSelection,
+      onCopySelectedText: (sel) => {
+        void writePlainTextToClipboard(sel.text).then((ok) => {
+          if (ok) showToast('已复制选中文本');
+          else showToast('无法写入剪贴板', 'error');
+        });
+      },
+      onCutSelectedText: (sel) => {
+        void writePlainTextToClipboard(sel.text).then((ok) => {
+          if (ok) {
+            outline.replaceInputSelection(nodeId, sel.start, sel.end, '');
+            showToast('已剪切选中文本');
+          } else {
+            showToast('无法写入剪贴板', 'error');
+          }
+        });
+      },
+      onPasteSelectedText: (sel) => {
+        void readPlainTextFromClipboard().then((raw) => {
+          if (!raw) {
+            showToast('剪贴板为空或无法读取', 'error');
+            return;
+          }
+          const inlineText = raw.replace(/\r?\n+/g, ' ');
+          outline.replaceInputSelection(nodeId, sel.start, sel.end, inlineText);
+        });
+      },
+      onAddChild: () => {
+        outline.addChildAndFocus(nodeId);
+      },
+      onAddSibling: (position) => {
+        outline.addSiblingAndFocus(nodeId, position);
+      },
+      onInsertParent: () => {
+        outline.insertParentAndFocus(nodeId);
+      },
+      onIndent: () => {
+        outline.indentAndKeepFocus(nodeId);
+      },
+      onOutdent: () => {
+        outline.outdentAndKeepFocus(nodeId);
+      },
+      onMoveUp: () => {
+        outline.moveSiblingOrder(nodeId, -1);
+      },
+      onMoveDown: () => {
+        outline.moveSiblingOrder(nodeId, 1);
+      },
+      onCutNode: () => {
+        outline.flushPendingEdit();
+        void engine.copyNodeToClipboard(nodeId).then((ok) => {
+          if (ok) {
+            outline.deleteNodeAndFocus(nodeId, false);
+            showToast('已剪切节点');
+          }
+        });
+      },
+      onCopyNode: () => {
+        outline.flushPendingEdit();
+        void engine.copyNodeToClipboard(nodeId).then((ok) => {
+          if (ok) showToast(isRoot ? '已复制大纲全文' : '已复制节点大纲');
+        });
+      },
+      onPasteAsChild: () => {
+        outline.flushPendingEdit();
+        void engine.pasteSubtreeFromClipboard(nodeId, false).then((ids) => {
+          if (ids.length > 0) {
+            outline.focusNode(ids[0], false);
+            showToast(isRoot ? '已粘贴为一级分支' : '已粘贴为子节点');
+          } else {
+            showToast('剪贴板为空或无法读取', 'error');
+          }
+        });
+      },
+      onOpenMeta: (kind) => {
+        outline.openMetaPopover(nodeId, kind, clientX);
+      },
+      onToggleCollapse: () => {
+        outline.toggleCollapseAndKeepFocus(nodeId);
+      },
+      onExpandSubtree: () => {
+        outline.flushPendingEdit();
+        doc.setSubtreeCollapsed(nodeId, false);
+      },
+      onCollapseSubtree: () => {
+        outline.flushPendingEdit();
+        doc.setSubtreeCollapsed(nodeId, true);
+      },
+      onLocateInMindmap: () => {
+        setViewMode('mindmap');
+        if (engine.getDragMode() !== 'pan') {
+          engine.selectNode(nodeId, false);
+        }
+        engine.centerOnNode(nodeId, true);
+      },
+      onDeletePromoteChildren: () => {
+        outline.deleteNodeAndFocus(nodeId, true);
+        showToast('已删除当前节点并上提子节点');
+      },
+      onDeleteNode: () => {
+        outline.deleteNodeAndFocus(nodeId, false);
+      },
+    });
+
+    contextMenu.openCustom(clientX, clientY, items, () => {
+      outline.setContextTarget(null);
+    });
+    outline.setContextTarget(nodeId);
+  };
 
   // Pan mode toggle (active = pan-only mode, inactive = select mode)
   const syncPanModeButton = (mode: CanvasDragMode) => {

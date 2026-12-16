@@ -12,21 +12,21 @@ const DEFAULT_MAX_OUTLINE_ROWS = 800;
 const EDIT_COMMIT_DELAY_MS = 600;
 const PRIORITY_OPTIONS: readonly PriorityLevel[] = ['P0', 'P1', 'P2', 'P3'];
 
-function createMiniProgressSvg(pct: number): string {
+function createMiniProgressSvg(pct: number, size = 12): string {
   const r = 5;
   const cx = 6;
   const cy = 6;
   if (pct <= 0) {
-    return `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.55"/></svg>`;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 12 12" aria-hidden="true"><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.55"/></svg>`;
   }
   if (pct >= 100) {
-    return `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor"/></svg>`;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 12 12" aria-hidden="true"><circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor"/></svg>`;
   }
   const angle = (pct / 100) * Math.PI * 2 - Math.PI * 0.5;
   const ex = cx + r * Math.cos(angle);
   const ey = cy + r * Math.sin(angle);
   const largeArc = pct > 50 ? 1 : 0;
-  return `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor" opacity="0.18"/><path d="M ${cx} ${cy} L ${cx} ${cy - r} A ${r} ${r} 0 ${largeArc} 1 ${ex.toFixed(2)} ${ey.toFixed(2)} Z" fill="currentColor"/></svg>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 12 12" aria-hidden="true"><circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor" opacity="0.18"/><path d="M ${cx} ${cy} L ${cx} ${cy - r} A ${r} ${r} 0 ${largeArc} 1 ${ex.toFixed(2)} ${ey.toFixed(2)} Z" fill="currentColor"/></svg>`;
 }
 
 const CHEVRON_SVG =
@@ -53,32 +53,70 @@ interface PendingTextEdit {
   draftText: string;
 }
 
-type OutlineMetaPopoverKind = 'priority' | 'tag';
+interface PendingProgressDraft {
+  id: NodeId;
+  original: number | undefined;
+  value: number;
+}
+
+export type OutlineMetaPopoverKind = 'priority' | 'progress' | 'tag';
+
+export interface OutlineTextSelection {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+}
+
+export type OutlineContextMenuPayload =
+  | {
+      readonly kind: 'node';
+      readonly nodeId: NodeId;
+      readonly clientX: number;
+      readonly clientY: number;
+      readonly textSelection: OutlineTextSelection | null;
+    }
+  | {
+      readonly kind: 'blank';
+      readonly clientX: number;
+      readonly clientY: number;
+    };
+
+export interface OutlineViewCallbacks {
+  readonly onContextMenu?: (payload: OutlineContextMenuPayload) => void;
+  readonly onBeforeOpenPopover?: () => void;
+  readonly onScroll?: () => void;
+}
 
 interface ActiveMetaPopover {
   nodeId: NodeId;
   kind: OutlineMetaPopoverKind;
   anchorRect: DOMRect;
+  preferredX?: number;
 }
 
 /**
  * Full-page bidirectional Outliner Mode sharing the exact same MindmapDocument tree.
  * Renders a unified tree starting from the root title with aligned structural guide lines,
- * subtle hover tint, inline Priority & Tag popovers, keyboard navigation (ArrowUp/Down,
- * Tab/Shift+Tab, Enter, Cmd+/), and session-merged Undo commits.
+ * subtle hover tint, inline Priority / Progress / Tag popovers, custom context menu hooks,
+ * keyboard navigation (ArrowUp/Down, Alt+ArrowUp/Down, Tab/Shift+Tab, Enter, Cmd+/),
+ * and session-merged Undo commits.
  */
 export class OutlineViewController {
   private readonly panelEl: HTMLElement;
   private readonly bodyEl: HTMLElement;
   private readonly doc: MindmapDocument;
   private readonly engine: MindmapEngine;
+  private readonly callbacks: OutlineViewCallbacks;
   private readonly metaPopoverEl: HTMLDivElement;
 
   private isVisible = false;
   private isInternalCommit = false;
+  private isScrubbingProgress = false;
   private selectedId: NodeId | null = null;
+  private contextTargetId: NodeId | null = null;
   private maxRows = DEFAULT_MAX_OUTLINE_ROWS;
   private pendingEdit: PendingTextEdit | null = null;
+  private pendingProgressDraft: PendingProgressDraft | null = null;
   private commitTimer: ReturnType<typeof setTimeout> | null = null;
   private activeMetaPopover: ActiveMetaPopover | null = null;
   private inputById = new Map<NodeId, HTMLInputElement>();
@@ -92,26 +130,31 @@ export class OutlineViewController {
     panelEl: HTMLElement,
     bodyEl: HTMLElement,
     doc: MindmapDocument,
-    engine: MindmapEngine
+    engine: MindmapEngine,
+    callbacks: OutlineViewCallbacks = {}
   ) {
     this.panelEl = panelEl;
     this.bodyEl = bodyEl;
     this.doc = doc;
     this.engine = engine;
+    this.callbacks = callbacks;
 
     this.metaPopoverEl = document.createElement('div');
     this.metaPopoverEl.className = 'outline-meta-popover mm-popover-subpanel hidden';
     this.metaPopoverEl.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.metaPopoverEl.addEventListener('click', (e) => e.stopPropagation());
+    this.metaPopoverEl.addEventListener('contextmenu', (e) => e.preventDefault());
     document.body.appendChild(this.metaPopoverEl);
 
     this.unsubDoc = this.doc.subscribe((ev) => {
       if (ev.kind === 'replace') {
         this.maxRows = DEFAULT_MAX_OUTLINE_ROWS;
         this.discardPendingEdit();
-        this.closeMetaPopover();
+        this.discardPendingProgress();
+        this.contextTargetId = null;
+        this.closeMetaPopover(true);
       }
-      if (!this.isVisible || this.isInternalCommit) return;
+      if (!this.isVisible || this.isInternalCommit || this.isScrubbingProgress) return;
       this.render();
     });
 
@@ -132,14 +175,16 @@ export class OutlineViewController {
     window.addEventListener('pointerdown', this.handleWindowPointerDown);
     window.addEventListener('keydown', this.handleWindowKeyDown);
     window.addEventListener('resize', this.handleRepositionPopover);
-    this.panelEl.addEventListener('scroll', this.handleRepositionPopover, { passive: true });
+    this.panelEl.addEventListener('scroll', this.handlePanelScroll, { passive: true });
+    this.panelEl.addEventListener('contextmenu', this.handleContextMenu);
   }
 
   public setVisible(visible: boolean): void {
     if (this.isVisible === visible) return;
     if (!visible) {
-      this.flushPendingEdit();
-      this.closeMetaPopover();
+      this.flushPendingEdit(true);
+      this.setContextTarget(null);
+      this.closeMetaPopover(true);
     }
     this.isVisible = visible;
     this.panelEl.classList.toggle('hidden', !visible);
@@ -158,43 +203,232 @@ export class OutlineViewController {
     return this.selectedId;
   }
 
+  public setContextTarget(nodeId: NodeId | null): void {
+    if (this.contextTargetId === nodeId) return;
+    this.contextTargetId = nodeId;
+    for (const [id, row] of this.rowById) {
+      row.classList.toggle('context-active', id === nodeId);
+    }
+  }
+
+  public focusNode(nodeId: NodeId, selectAll = true): void {
+    this.selectedId = nodeId;
+    this.highlightSelectedRow();
+    const input = this.inputById.get(nodeId);
+    if (!input) return;
+    input.focus({ preventScroll: false });
+    if (selectAll) {
+      input.select();
+    } else {
+      const len = input.value.length;
+      input.setSelectionRange(len, len);
+    }
+  }
+
+  public replaceInputSelection(
+    nodeId: NodeId,
+    start: number,
+    end: number,
+    replacement: string
+  ): void {
+    this.flushPendingEdit();
+    const node = this.doc.getNode(nodeId);
+    if (!node) return;
+    const safeStart = Math.max(0, Math.min(node.text.length, start));
+    const safeEnd = Math.max(safeStart, Math.min(node.text.length, end));
+    const nextText = node.text.slice(0, safeStart) + replacement + node.text.slice(safeEnd);
+    this.runTreeMutation(() => {
+      this.doc.updateNode(nodeId, { text: nextText });
+    });
+    this.selectedId = nodeId;
+    this.render();
+    const input = this.inputById.get(nodeId);
+    if (input) {
+      const caret = safeStart + replacement.length;
+      input.focus({ preventScroll: false });
+      input.setSelectionRange(caret, caret);
+    }
+  }
+
+  public addChildAndFocus(parentId: NodeId): NodeId | null {
+    if (!this.doc.getNode(parentId)) return null;
+    this.closeMetaPopover();
+    this.flushPendingEdit();
+    const childId = this.runTreeMutation(() => this.doc.addChild(parentId, ''));
+    this.selectedId = childId;
+    this.render(childId, true);
+    return childId;
+  }
+
+  public addSiblingAndFocus(nodeId: NodeId, position: 'before' | 'after'): NodeId | null {
+    this.closeMetaPopover();
+    this.flushPendingEdit();
+    const siblingId = this.runTreeMutation(() => this.doc.addSibling(nodeId, '', position));
+    if (!siblingId) return null;
+    this.selectedId = siblingId;
+    this.render(siblingId, true);
+    return siblingId;
+  }
+
+  public insertParentAndFocus(nodeId: NodeId): NodeId | null {
+    this.closeMetaPopover();
+    this.flushPendingEdit();
+    const parentId = this.runTreeMutation(() => this.doc.insertParent(nodeId, ''));
+    if (!parentId) return null;
+    this.selectedId = parentId;
+    this.render(parentId, true);
+    return parentId;
+  }
+
+  public indentAndKeepFocus(nodeId: NodeId): boolean {
+    this.closeMetaPopover();
+    this.flushPendingEdit();
+    const changed = this.runTreeMutation(() => this.doc.indentNode(nodeId));
+    if (changed) {
+      this.selectedId = nodeId;
+      this.render(nodeId, false);
+    }
+    return changed;
+  }
+
+  public outdentAndKeepFocus(nodeId: NodeId): boolean {
+    this.closeMetaPopover();
+    this.flushPendingEdit();
+    const changed = this.runTreeMutation(() => this.doc.outdentNode(nodeId));
+    if (changed) {
+      this.selectedId = nodeId;
+      this.render(nodeId, false);
+    }
+    return changed;
+  }
+
+  public moveSiblingOrder(nodeId: NodeId, delta: -1 | 1): boolean {
+    const node = this.doc.getNode(nodeId);
+    if (!node || !node.parentId) return false;
+    const parent = this.doc.getNode(node.parentId);
+    if (!parent) return false;
+    const idx = parent.children.indexOf(nodeId);
+    if (idx === -1) return false;
+    const targetIdx = idx + delta;
+    if (targetIdx < 0 || targetIdx >= parent.children.length) return false;
+
+    this.closeMetaPopover();
+    this.flushPendingEdit();
+    // MindmapDocument.moveNode decrements insertIndex by 1 when moving downward within the same parent
+    const insertIndex = delta > 0 ? idx + 2 : idx - 1;
+    const moved = this.runTreeMutation(() =>
+      this.doc.moveNode(nodeId, parent.id, insertIndex, node.side)
+    );
+    if (moved) {
+      this.selectedId = nodeId;
+      this.render(nodeId, false);
+    }
+    return moved;
+  }
+
+  public toggleCollapseAndKeepFocus(nodeId: NodeId): void {
+    const node = this.doc.getNode(nodeId);
+    if (!node || node.parentId === null || node.children.length === 0) return;
+    this.closeMetaPopover();
+    this.flushPendingEdit();
+    this.runTreeMutation(() => this.doc.toggleCollapse(nodeId));
+    this.selectedId = nodeId;
+    this.render(nodeId, false);
+  }
+
+  public deleteNodeAndFocus(nodeId: NodeId, promoteChildren = false): void {
+    if (nodeId === this.doc.getTree().rootId || !this.doc.getNode(nodeId)) return;
+    this.closeMetaPopover();
+
+    if (promoteChildren) {
+      this.flushPendingEdit();
+      const fallback = this.runTreeMutation(() => this.doc.deleteNodePromoteChildren(nodeId));
+      const nextFocus = fallback ?? this.doc.getTree().rootId;
+      this.selectedId = nextFocus;
+      this.render(nextFocus, false);
+      return;
+    }
+
+    const prevTargetId = this.findAdjacentNodeId(nodeId, -1);
+    if (this.pendingEdit?.id === nodeId) {
+      this.discardPendingEdit();
+    } else {
+      this.flushPendingEdit();
+    }
+    const fallback = this.runTreeMutation(() => this.doc.deleteNodes([nodeId]));
+    const nextFocus =
+      (prevTargetId && this.doc.getNode(prevTargetId) ? prevTargetId : null) ??
+      fallback ??
+      this.doc.getTree().rootId;
+    this.selectedId = nextFocus;
+    this.render(nextFocus, false);
+  }
+
+  public openMetaPopover(
+    nodeId: NodeId,
+    kind: OutlineMetaPopoverKind,
+    anchorX?: number
+  ): void {
+    if (!this.doc.getNode(nodeId)) return;
+    this.flushPendingEdit();
+    this.callbacks.onBeforeOpenPopover?.();
+
+    const row = this.rowById.get(nodeId);
+    if (!row) return;
+    const badgeEl = row.querySelector<HTMLElement>(`[data-meta-badge="${kind}"]`);
+    const triggerEl = row.querySelector<HTMLElement>(`button[data-meta-trigger="${kind}"]`);
+    const anchorEl = typeof anchorX === 'number' ? row : (badgeEl ?? triggerEl ?? row);
+
+    this.selectedId = nodeId;
+    this.highlightSelectedRow();
+    this.activeMetaPopover = {
+      nodeId,
+      kind,
+      anchorRect: anchorEl.getBoundingClientRect(),
+      preferredX: typeof anchorX === 'number' ? anchorX - 16 : undefined,
+    };
+    this.syncPopoverOpenRowClasses();
+    this.renderMetaPopoverContents(kind === 'tag');
+  }
+
   /**
-   * Immediately flushes any in-progress keystroke draft into a clean Undo snapshot.
+   * Immediately flushes any in-progress keystroke or progress-slider draft into a clean Undo snapshot.
    * Call before Undo/Redo, Save/Export, or switching back to Mindmap mode.
    */
-  public flushPendingEdit(): boolean {
+  public flushPendingEdit(silent = false): boolean {
+    const progressCommitted = this.commitPendingProgress(silent);
     if (this.commitTimer !== null) {
       clearTimeout(this.commitTimer);
       this.commitTimer = null;
     }
-    if (!this.pendingEdit) return false;
+    if (!this.pendingEdit) return progressCommitted;
     const { id, originalText, draftText } = this.pendingEdit;
     this.pendingEdit = null;
 
     const node = this.doc.getNode(id);
-    if (!node || originalText === draftText) return false;
+    if (!node || originalText === draftText) return progressCommitted;
 
     // Momentarily restore originalText so doc.updateNode records 1 clean Undo snapshot
     node.text = originalText;
-    this.isInternalCommit = true;
-    try {
+    this.runTreeMutation(() => {
       this.doc.updateNode(id, { text: draftText });
-    } finally {
-      this.isInternalCommit = false;
-    }
+    });
     return true;
   }
 
   public destroy(): void {
     this.discardPendingEdit();
-    this.closeMetaPopover();
+    this.discardPendingProgress();
+    this.contextTargetId = null;
+    this.closeMetaPopover(true);
     this.unsubDoc();
     this.unsubSelection();
     this.unsubTheme();
     window.removeEventListener('pointerdown', this.handleWindowPointerDown);
     window.removeEventListener('keydown', this.handleWindowKeyDown);
     window.removeEventListener('resize', this.handleRepositionPopover);
-    this.panelEl.removeEventListener('scroll', this.handleRepositionPopover);
+    this.panelEl.removeEventListener('scroll', this.handlePanelScroll);
+    this.panelEl.removeEventListener('contextmenu', this.handleContextMenu);
     this.metaPopoverEl.remove();
     this.inputById.clear();
     this.rowById.clear();
@@ -207,7 +441,7 @@ export class OutlineViewController {
       this.bodyEl.innerHTML = '';
       this.inputById.clear();
       this.rowById.clear();
-      this.closeMetaPopover();
+      this.closeMetaPopover(true);
       return;
     }
 
@@ -235,6 +469,7 @@ export class OutlineViewController {
     titleRow.className =
       'outline-row outline-doc-title-row' +
       (rootNode.id === this.selectedId ? ' selected' : '') +
+      (rootNode.id === this.contextTargetId ? ' context-active' : '') +
       (this.activeMetaPopover?.nodeId === rootNode.id ? ' popover-open' : '');
     titleRow.dataset.nodeId = rootNode.id;
     this.rowById.set(rootNode.id, titleRow);
@@ -259,7 +494,7 @@ export class OutlineViewController {
       titleRow.appendChild(rootBadges);
     }
 
-    titleRow.appendChild(this.buildRowActions(rootNode.id, true, tree.rootId));
+    titleRow.appendChild(this.buildRowActions(rootNode.id, true));
     titleRow.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).closest('button')) return;
       if (document.activeElement !== rootInput) {
@@ -293,6 +528,7 @@ export class OutlineViewController {
       row.className =
         'outline-row' +
         (id === this.selectedId ? ' selected' : '') +
+        (id === this.contextTargetId ? ' context-active' : '') +
         (this.activeMetaPopover?.nodeId === id ? ' popover-open' : '');
       row.dataset.nodeId = id;
       this.rowById.set(id, row);
@@ -340,7 +576,7 @@ export class OutlineViewController {
       }
 
       // Hover quick actions (priority, tag, + add child, × delete)
-      row.appendChild(this.buildRowActions(id, false, tree.rootId));
+      row.appendChild(this.buildRowActions(id, false));
       row.addEventListener('click', (e) => {
         if ((e.target as HTMLElement).closest('button')) return;
         if (document.activeElement !== input) {
@@ -439,11 +675,11 @@ export class OutlineViewController {
     this.bodyEl.innerHTML = '';
     this.bodyEl.appendChild(frag);
 
-    // Keep an open tag/priority popover synchronized after re-renders
+    // Keep an open metadata popover synchronized after re-renders
     if (this.activeMetaPopover) {
       const pop = this.activeMetaPopover;
       if (!this.doc.getNode(pop.nodeId) || !this.rowById.has(pop.nodeId)) {
-        this.closeMetaPopover();
+        this.closeMetaPopover(true);
       } else {
         this.syncMetaPopoverAnchor(pop.nodeId, pop.kind);
         this.renderMetaPopoverContents(pop.kind === 'tag');
@@ -464,7 +700,7 @@ export class OutlineViewController {
     }
   }
 
-  private buildRowActions(nodeId: NodeId, isRoot: boolean, rootId: NodeId): HTMLElement {
+  private buildRowActions(nodeId: NodeId, isRoot: boolean): HTMLElement {
     const rowActions = document.createElement('div');
     rowActions.className = 'outline-row-actions';
 
@@ -513,11 +749,7 @@ export class OutlineViewController {
     addChildBtn.setAttribute('aria-label', isRoot ? '添加一级分支' : '添加子节点');
     addChildBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.closeMetaPopover();
-      this.flushPendingEdit();
-      const childId = this.doc.addChild(nodeId, '');
-      this.selectedId = childId;
-      this.render(childId, true);
+      this.addChildAndFocus(nodeId);
     });
     rowActions.appendChild(addChildBtn);
 
@@ -531,11 +763,7 @@ export class OutlineViewController {
       deleteBtn.setAttribute('aria-label', '删除节点');
       deleteBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.closeMetaPopover();
-        this.flushPendingEdit();
-        const fallback = this.doc.deleteNodes([nodeId]);
-        this.selectedId = fallback ?? rootId;
-        this.render();
+        this.deleteNodeAndFocus(nodeId, false);
       });
       rowActions.appendChild(deleteBtn);
     }
@@ -564,6 +792,7 @@ export class OutlineViewController {
       chip.type = 'button';
       chip.tabIndex = -1;
       chip.className = 'outline-badge outline-badge-prio outline-badge-editable';
+      chip.dataset.metaBadge = 'priority';
       chip.textContent = pt.label;
       chip.title = '点击修改优先级';
       chip.style.background = pt.bg;
@@ -577,10 +806,18 @@ export class OutlineViewController {
 
     if (typeof node.progress === 'number') {
       const pct = Math.max(0, Math.min(100, node.progress));
-      const chip = document.createElement('span');
-      chip.className = 'outline-badge outline-badge-prog';
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.tabIndex = -1;
+      chip.className = 'outline-badge outline-badge-prog outline-badge-editable';
+      chip.dataset.metaBadge = 'progress';
+      chip.title = '点击修改进度';
       chip.style.color = branchColor;
       chip.innerHTML = `${createMiniProgressSvg(pct)}<span>${pct}%</span>`;
+      chip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.toggleMetaPopover(node.id, 'progress', chip);
+      });
       wrap.appendChild(chip);
     }
 
@@ -590,6 +827,7 @@ export class OutlineViewController {
         chip.type = 'button';
         chip.tabIndex = -1;
         chip.className = 'outline-badge outline-badge-tag outline-badge-editable';
+        chip.dataset.metaBadge = 'tag';
         chip.textContent = `#${tag}`;
         chip.title = '点击管理标签';
         chip.addEventListener('click', (e) => {
@@ -633,7 +871,7 @@ export class OutlineViewController {
     return wrap;
   }
 
-  // ==================== Inline Priority & Tag Popover ====================
+  // ==================== Inline Priority, Progress & Tag Popover ====================
 
   private toggleMetaPopover(
     nodeId: NodeId,
@@ -646,7 +884,9 @@ export class OutlineViewController {
       return;
     }
 
+    this.callbacks.onBeforeOpenPopover?.();
     this.selectedId = nodeId;
+    this.highlightSelectedRow();
     this.activeMetaPopover = {
       nodeId,
       kind,
@@ -656,12 +896,45 @@ export class OutlineViewController {
     this.renderMetaPopoverContents(kind === 'tag');
   }
 
-  private closeMetaPopover(): void {
-    if (!this.activeMetaPopover) return;
+  private closeMetaPopover(silent = false): void {
+    if (!this.activeMetaPopover) {
+      this.commitPendingProgress(silent);
+      return;
+    }
     this.activeMetaPopover = null;
     this.metaPopoverEl.classList.add('hidden');
     this.metaPopoverEl.innerHTML = '';
     this.syncPopoverOpenRowClasses();
+    this.commitPendingProgress(silent);
+  }
+
+  private commitPendingProgress(silent = false): boolean {
+    this.isScrubbingProgress = false;
+    const draft = this.pendingProgressDraft;
+    if (!draft) return false;
+    this.pendingProgressDraft = null;
+    const node = this.doc.getNode(draft.id);
+    if (!node || draft.original === draft.value) return false;
+    node.progress = draft.original;
+    if (silent) {
+      this.runTreeMutation(() => {
+        this.doc.updateNode(draft.id, { progress: draft.value });
+      });
+    } else {
+      this.doc.updateNode(draft.id, { progress: draft.value });
+    }
+    return true;
+  }
+
+  private discardPendingProgress(): void {
+    this.isScrubbingProgress = false;
+    if (!this.pendingProgressDraft) return;
+    const { id, original } = this.pendingProgressDraft;
+    this.pendingProgressDraft = null;
+    const node = this.doc.getNode(id);
+    if (node) {
+      node.progress = original;
+    }
   }
 
   private syncPopoverOpenRowClasses(): void {
@@ -681,8 +954,13 @@ export class OutlineViewController {
     if (!this.activeMetaPopover) return;
     const row = this.rowById.get(nodeId);
     if (!row) return;
+    if (typeof this.activeMetaPopover.preferredX === 'number') {
+      this.activeMetaPopover.anchorRect = row.getBoundingClientRect();
+      return;
+    }
+    const badge = row.querySelector<HTMLElement>(`[data-meta-badge="${kind}"]`);
     const trigger = row.querySelector<HTMLElement>(`button[data-meta-trigger="${kind}"]`);
-    const anchor = trigger ?? row;
+    const anchor = trigger ?? badge ?? row;
     this.activeMetaPopover.anchorRect = anchor.getBoundingClientRect();
   }
 
@@ -699,7 +977,10 @@ export class OutlineViewController {
       ? rect.bottom + gap
       : Math.max(60, rect.top - gap - ph);
 
-    const desiredLeft = rect.right - pw;
+    const desiredLeft =
+      typeof this.activeMetaPopover.preferredX === 'number'
+        ? this.activeMetaPopover.preferredX
+        : rect.right - pw;
     const left = Math.max(pad, Math.min(window.innerWidth - pw - pad, desiredLeft));
 
     this.metaPopoverEl.style.left = `${Math.round(left)}px`;
@@ -711,7 +992,7 @@ export class OutlineViewController {
     if (!pop) return;
     const node = this.doc.getNode(pop.nodeId);
     if (!node) {
-      this.closeMetaPopover();
+      this.closeMetaPopover(true);
       return;
     }
 
@@ -749,6 +1030,116 @@ export class OutlineViewController {
         this.closeMetaPopover();
         this.doc.updateNode(targetId, { priority: undefined });
       });
+      row.appendChild(clearBtn);
+      this.metaPopoverEl.appendChild(row);
+      this.positionMetaPopover();
+      return;
+    }
+
+    if (pop.kind === 'progress') {
+      const hasProgress = typeof node.progress === 'number';
+      const initialPct = hasProgress ? Math.max(0, Math.min(100, Math.round(node.progress!))) : 0;
+
+      const row = document.createElement('div');
+      row.className = 'mm-prog-row' + (hasProgress ? '' : ' is-unset');
+
+      const pieIcon = document.createElement('span');
+      pieIcon.className = 'mm-prog-pie-icon';
+      pieIcon.innerHTML = createMiniProgressSvg(initialPct, 16);
+
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.className = 'mm-prog-slider';
+      slider.min = '0';
+      slider.max = '100';
+      slider.step = '1';
+      slider.value = String(initialPct);
+      slider.style.setProperty('--prog-pct', `${initialPct}%`);
+      slider.setAttribute('aria-label', '完成进度百分比');
+
+      const valueBadge = document.createElement('span');
+      valueBadge.className = 'mm-prog-value';
+      valueBadge.textContent = `${initialPct}%`;
+
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'mm-chip-clear';
+      clearBtn.textContent = '清除';
+      clearBtn.disabled = !hasProgress;
+      clearBtn.addEventListener('click', () => {
+        const targetId = pop.nodeId;
+        const hadOriginal =
+          this.pendingProgressDraft !== null
+            ? typeof this.pendingProgressDraft.original === 'number'
+            : typeof this.doc.getNode(targetId)?.progress === 'number';
+        this.discardPendingProgress();
+        this.closeMetaPopover(true);
+        if (hadOriginal) {
+          this.doc.updateNode(targetId, { progress: undefined });
+        } else {
+          this.render();
+        }
+      });
+
+      const applyLiveProgress = (pct: number) => {
+        const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+        slider.value = String(clamped);
+        slider.style.setProperty('--prog-pct', `${clamped}%`);
+        pieIcon.innerHTML = createMiniProgressSvg(clamped, 16);
+        valueBadge.textContent = `${clamped}%`;
+        row.classList.remove('is-unset');
+        clearBtn.disabled = false;
+
+        if (!this.pendingProgressDraft || this.pendingProgressDraft.id !== pop.nodeId) {
+          this.pendingProgressDraft = {
+            id: pop.nodeId,
+            original: this.doc.getNode(pop.nodeId)?.progress,
+            value: clamped,
+          };
+        } else {
+          this.pendingProgressDraft.value = clamped;
+        }
+
+        this.isScrubbingProgress = true;
+        const liveNode = this.doc.getNode(pop.nodeId);
+        if (liveNode) liveNode.progress = clamped;
+
+        // Live-update existing progress chip on the row without rebuilding the outline tree
+        const rowEl = this.rowById.get(pop.nodeId);
+        const rowBadge = rowEl?.querySelector<HTMLElement>('[data-meta-badge="progress"]');
+        if (rowBadge) {
+          rowBadge.innerHTML = `${createMiniProgressSvg(clamped)}<span>${clamped}%</span>`;
+        }
+      };
+
+      slider.addEventListener('input', () => {
+        applyLiveProgress(Number(slider.value));
+      });
+
+      slider.addEventListener('change', () => {
+        this.commitPendingProgress();
+      });
+
+      slider.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.closeMetaPopover();
+          return;
+        }
+        if (
+          e.key === 'ArrowLeft' ||
+          e.key === 'ArrowRight' ||
+          e.key === 'ArrowUp' ||
+          e.key === 'ArrowDown'
+        ) {
+          e.stopPropagation();
+        }
+      });
+
+      row.appendChild(pieIcon);
+      row.appendChild(slider);
+      row.appendChild(valueBadge);
       row.appendChild(clearBtn);
       this.metaPopoverEl.appendChild(row);
       this.positionMetaPopover();
@@ -896,6 +1287,69 @@ export class OutlineViewController {
     }
   };
 
+  private handlePanelScroll = (): void => {
+    this.handleRepositionPopover();
+    this.callbacks.onScroll?.();
+  };
+
+  private handleContextMenu = (e: MouseEvent): void => {
+    if (!this.isVisible) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.closeMetaPopover();
+
+    const targetEl = e.target as HTMLElement | null;
+    const row = targetEl?.closest<HTMLElement>('.outline-row[data-node-id]');
+    const nodeId = row?.dataset.nodeId;
+
+    if (nodeId && this.doc.getNode(nodeId)) {
+      let textSelection: OutlineTextSelection | null = null;
+      const input = this.inputById.get(nodeId);
+      if (
+        input &&
+        e.target === input &&
+        document.activeElement === input &&
+        typeof input.selectionStart === 'number' &&
+        typeof input.selectionEnd === 'number' &&
+        input.selectionEnd > input.selectionStart
+      ) {
+        const start = input.selectionStart;
+        const end = input.selectionEnd;
+        textSelection = {
+          start,
+          end,
+          text: input.value.slice(start, end),
+        };
+      }
+
+      this.selectedId = nodeId;
+      this.highlightSelectedRow();
+      this.callbacks.onContextMenu?.({
+        kind: 'node',
+        nodeId,
+        clientX: e.clientX,
+        clientY: e.clientY,
+        textSelection,
+      });
+      return;
+    }
+
+    this.callbacks.onContextMenu?.({
+      kind: 'blank',
+      clientX: e.clientX,
+      clientY: e.clientY,
+    });
+  };
+
+  private runTreeMutation<T>(fn: () => T): T {
+    this.isInternalCommit = true;
+    try {
+      return fn();
+    } finally {
+      this.isInternalCommit = false;
+    }
+  }
+
   private handleRepositionPopover = (): void => {
     if (!this.activeMetaPopover) return;
     const { nodeId, kind } = this.activeMetaPopover;
@@ -985,29 +1439,28 @@ export class OutlineViewController {
         const node = this.doc.getNode(id);
         if (node && node.children.length > 0) {
           e.preventDefault();
-          this.flushPendingEdit();
-          this.doc.toggleCollapse(id);
-          this.render(id, false);
+          this.toggleCollapseAndKeepFocus(id);
         }
         return;
       }
 
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
-        this.moveFocusByDelta(id, e.key === 'ArrowUp' ? -1 : 1);
+        const delta = e.key === 'ArrowUp' ? -1 : 1;
+        if (e.altKey && depth > 0) {
+          this.moveSiblingOrder(id, delta);
+        } else {
+          this.moveFocusByDelta(id, delta);
+        }
         return;
       }
 
       if (e.key === 'Enter') {
         e.preventDefault();
-        this.flushPendingEdit();
-        const nextId =
-          depth === 0
-            ? this.doc.addChild(id, '')
-            : this.doc.addSibling(id, '', e.shiftKey ? 'before' : 'after');
-        if (nextId) {
-          this.selectedId = nextId;
-          this.render(nextId, true);
+        if (depth === 0) {
+          this.addChildAndFocus(id);
+        } else {
+          this.addSiblingAndFocus(id, e.shiftKey ? 'before' : 'after');
         }
         return;
       }
@@ -1015,22 +1468,17 @@ export class OutlineViewController {
       if (e.key === 'Tab') {
         e.preventDefault();
         if (depth === 0) return;
-        this.flushPendingEdit();
-        const changed = e.shiftKey ? this.doc.outdentNode(id) : this.doc.indentNode(id);
-        if (changed) {
-          this.render(id, false);
+        if (e.shiftKey) {
+          this.outdentAndKeepFocus(id);
+        } else {
+          this.indentAndKeepFocus(id);
         }
         return;
       }
 
       if (e.key === 'Backspace' && input.value === '' && depth > 0) {
         e.preventDefault();
-        const prevTargetId = this.findAdjacentNodeId(id, -1);
-        this.discardPendingEdit();
-        const fallback = this.doc.deleteNodes([id]);
-        const nextFocus = prevTargetId ?? fallback ?? this.doc.getTree().rootId;
-        this.selectedId = nextFocus;
-        this.render(nextFocus, false);
+        this.deleteNodeAndFocus(id, false);
       }
     });
   }

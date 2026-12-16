@@ -664,10 +664,9 @@ export class MindmapEngine {
     this.centerOnWorldPoint(node.x + node.width * 0.5, node.y + node.height * 0.5, animate);
   }
 
-  public async copySelectedToClipboard(): Promise<boolean> {
-    const selId = this.getPrimarySelectedId();
-    if (!selId) return false;
-    const md = this.serializeSubtreeToIndentedText(selId, 0);
+  public async copyNodeToClipboard(nodeId: NodeId): Promise<boolean> {
+    if (!this.doc.getNode(nodeId)) return false;
+    const md = this.serializeSubtreeToIndentedText(nodeId, 0);
     this.lastClipboardFallback = md;
     try {
       if (this.clipboard) {
@@ -681,18 +680,25 @@ export class MindmapEngine {
     }
   }
 
+  public async copySelectedToClipboard(): Promise<boolean> {
+    const selId = this.getPrimarySelectedId();
+    if (!selId) return false;
+    return this.copyNodeToClipboard(selId);
+  }
+
   public async cutSelectedToClipboard(): Promise<boolean> {
     const selId = this.getPrimarySelectedId();
     if (!selId || selId === this.layout.rootId) return false;
-    await this.copySelectedToClipboard();
+    await this.copyNodeToClipboard(selId);
     this.deleteSelected();
     return true;
   }
 
-  public async pasteFromClipboard(targetId?: NodeId): Promise<boolean> {
-    if (this.dragMode === 'pan') return false;
-    const destId = targetId ?? this.getPrimarySelectedId() ?? this.layout.rootId;
-    if (!destId) return false;
+  public async pasteSubtreeFromClipboard(
+    destId: NodeId,
+    selectInserted = false
+  ): Promise<NodeId[]> {
+    if (!this.doc.getNode(destId)) return [];
     let text = '';
     try {
       if (this.clipboard) {
@@ -706,12 +712,22 @@ export class MindmapEngine {
     if (!text.trim()) {
       text = this.lastClipboardFallback;
     }
-    if (!text.trim()) return false;
+    if (!text.trim()) return [];
     const parsed = parseIndentedTextToTree(text);
-    if (parsed.length === 0) return false;
+    if (parsed.length === 0) return [];
     const ids = this.doc.insertSubtree(destId, parsed);
-    if (ids[0]) this.selectNode(ids[0], true);
-    return true;
+    if (selectInserted && ids[0]) {
+      this.selectNode(ids[0], true);
+    }
+    return ids;
+  }
+
+  public async pasteFromClipboard(targetId?: NodeId): Promise<boolean> {
+    if (this.dragMode === 'pan') return false;
+    const destId = targetId ?? this.getPrimarySelectedId() ?? this.layout.rootId;
+    if (!destId) return false;
+    const ids = await this.pasteSubtreeFromClipboard(destId, true);
+    return ids.length > 0;
   }
 
   public isInteracting(): boolean {
